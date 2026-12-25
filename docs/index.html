@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鲸落 · 脚本库 · Whale Fall</title>
+<meta name="description" content="Whale Cove 自用脚本与插件合集，Loon / Quantumult X 一键导入">
+<style>
+  :root{
+    --bg:#081c30; --bg2:#0a243d; --card:#0e2c47; --card2:#10334f;
+    --text:#eaf4fb; --muted:#8fb0c4; --accent:#4db2e8; --accent2:#2f8fd0;
+    --chip:#123a5c; --border:#1c4a6e; --fresh:#3fd9b6; --gold:#f5a623;
+  }
+  html.light{
+    --bg:#eef6fa; --bg2:#e2eff6; --card:#ffffff; --card2:#f4fafd;
+    --text:#12303f; --muted:#5b7a89; --accent:#0e7cc4; --accent2:#0e6ba8;
+    --chip:#e1eef5; --border:#cfe2ec; --fresh:#0aa37e;
+  }
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;margin:0;color:var(--text);
+    background:radial-gradient(900px 520px at 85% -60px,#14507e 0%,transparent 60%),
+               radial-gradient(700px 500px at -10% 240px,#0d3a5f 0%,transparent 55%),
+               linear-gradient(180deg,var(--bg2),var(--bg) 420px);min-height:100vh}
+  html.light body{background:linear-gradient(180deg,var(--bg2),var(--bg) 420px)}
+  main{max-width:680px;margin:0 auto;padding:18px 18px 56px;position:relative}
+  .topbar{display:flex;align-items:center;justify-content:space-between}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px}
+  .brand .logo{width:42px;height:42px;border-radius:12px;background:linear-gradient(150deg,#2f8fd0,#39c2d7);
+    display:flex;align-items:center;justify-content:center;font-size:23px}
+  .topbtns{display:flex;gap:10px}
+  .round{width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:rgba(18,58,92,.45);
+    color:var(--text);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none}
+  html.light .round{background:var(--card)}
+  .hero{position:relative;padding:34px 2px 8px;overflow:visible}
+  .hero h1{font-size:46px;margin:0;letter-spacing:1px;line-height:1.15}
+  .hero .stats{color:var(--muted);font-size:16px;margin-top:12px}
+  .mascot{position:absolute;right:-6px;top:6px;width:150px;height:150px;pointer-events:none}
+  .bubble{position:absolute;border-radius:50%;background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.75),rgba(140,200,235,.18) 60%);
+    animation:float 5s ease-in-out infinite}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+  .searchwrap{position:relative;margin-top:26px}
+  .searchwrap .mag{position:absolute;left:18px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:19px}
+  .search{width:100%;padding:17px 18px 17px 50px;font-size:17px;border:1px solid var(--border);border-radius:18px;
+    background:rgba(14,44,71,.72);color:var(--text);outline:none}
+  html.light .search{background:var(--card)}
+  .search::placeholder{color:var(--muted)}
+  .platforms{display:flex;background:rgba(18,58,92,.55);border:1px solid var(--border);border-radius:14px;padding:3px;margin-top:14px}
+  html.light .platforms{background:var(--chip)}
+  .plat{flex:1;border:0;background:transparent;color:var(--muted);padding:10px 0;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer}
+  .plat.on{background:var(--text);color:var(--bg)}
+  .cats{display:flex;gap:6px;margin-top:20px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+  .cats::-webkit-scrollbar{display:none}
+  .cat{flex:1;border:0;background:transparent;color:var(--muted);padding:12px 10px;border-radius:980px;font-size:17px;cursor:pointer;white-space:nowrap}
+  .cat.on{background:var(--text);color:var(--bg);font-weight:700}
+  .listhead{display:flex;align-items:baseline;justify-content:space-between;margin:26px 2px 14px}
+  .listhead h2{font-size:23px;margin:0}
+  .listhead .count{color:var(--muted);font-size:16px;margin-left:8px;font-weight:400}
+  .sort{border:0;background:none;color:var(--muted);font-size:15px;cursor:pointer}
+  .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--border);
+    border-radius:22px;padding:20px;margin-bottom:16px;cursor:pointer;position:relative}
+  .card .row{display:flex;align-items:center;gap:16px}
+  .card .ico{width:62px;height:62px;border-radius:17px;flex:none;display:flex;align-items:center;justify-content:center;
+    color:#fff;font-size:29px;font-weight:700;object-fit:cover}
+  .card h3{font-size:20px;margin:0}
+  .card .sub{color:var(--muted);font-size:15px;margin-top:5px}
+  .card .sub .fresh{color:var(--fresh)}
+  .card .grow{flex:1;min-width:0}
+  .import{flex:none;border:0;background:var(--chip);color:var(--accent);font-size:16px;font-weight:600;
+    padding:13px 26px;border-radius:980px;cursor:pointer;text-decoration:none}
+  .card p{color:var(--muted);font-size:15.5px;line-height:1.65;margin:16px 0 0;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .card .fav{position:absolute;top:14px;right:16px;border:0;background:none;font-size:16px;color:var(--border);cursor:pointer}
+  .card .fav.on{color:var(--gold)}
+  .empty{text-align:center;color:var(--muted);padding:44px 0;font-size:15px;display:none}
+  section.log{margin-top:30px;background:var(--card);border:1px solid var(--border);border-radius:22px;padding:20px}
+  section.log h3{font-size:17px;margin:0 0 8px}
+  section.log li{font-size:13.5px;color:var(--muted);line-height:1.95}
+  footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:30px;line-height:1.9}
+  footer a{color:var(--accent);text-decoration:none}
+  .backdrop{position:fixed;inset:0;background:rgba(3,18,30,.6);backdrop-filter:blur(3px);display:none;z-index:20}
+  .backdrop.show{display:block}
+  .sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--card);border:1px solid var(--border);
+    border-radius:24px 24px 0 0;max-width:680px;margin:0 auto;padding:20px 22px 32px;
+    transform:translateY(105%);transition:transform .25s;max-height:88vh;overflow:auto}
+  .sheet.show{transform:none}
+  .sheet .grab{width:40px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 18px}
+  .sheet h2{font-size:21px;margin:0;display:inline}
+  .sheet .ver{color:var(--muted);font-size:13px;margin-left:8px}
+  .badges{margin:12px 0 0;display:flex;gap:6px;flex-wrap:wrap}
+  .badge{background:var(--chip);border-radius:6px;padding:3px 9px;font-size:12px;color:var(--muted)}
+  .sheet p{font-size:14.5px;line-height:1.75;margin:14px 0 0}
+  .steps{font-size:13.5px;color:var(--muted);line-height:1.95;margin:10px 0 0;padding-left:18px}
+  .mitm{font-size:12.5px;color:var(--muted);margin-top:12px}
+  code.url{display:block;background:var(--bg);border-radius:8px;padding:10px 12px;font-size:12px;word-break:break-all;margin-top:14px;color:var(--muted)}
+  .actions{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
+  .btn{display:inline-block;background:var(--accent2);color:#fff;text-decoration:none;padding:11px 22px;border-radius:980px;font-size:15px;border:0;cursor:pointer}
+  .btn.ghost{background:var(--chip);color:var(--text)}
+  .toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,20px);background:rgba(10,40,60,.94);color:#fff;
+    padding:10px 20px;border-radius:980px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:30}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <div class="brand"><span class="logo">🐋</span>Whale Cove</div>
+    <div class="topbtns">
+      <button class="round" id="theme" type="button" aria-label="切换深浅色">☀</button>
+      <button class="round" id="help" type="button" aria-label="使用说明">?</button>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div class="mascot" aria-hidden="true">
+      <svg viewBox="0 0 160 160" width="150" height="150">
+        <ellipse cx="80" cy="140" rx="46" ry="8" fill="none" stroke="#39c2d7" stroke-width="2" opacity=".65"/>
+        <ellipse cx="80" cy="140" rx="30" ry="5" fill="none" stroke="#39c2d7" stroke-width="1.6" opacity=".45"/>
+        <path d="M28 96 Q22 58 62 44 Q104 30 126 58 Q138 74 130 90 L146 76 Q150 96 134 106 Q108 128 66 122 Q36 117 28 96 Z" fill="#bfe3f5"/>
+        <path d="M34 100 Q58 118 92 114 Q118 110 130 94 Q112 126 70 124 Q42 121 34 100Z" fill="#eaf6fd"/>
+        <circle cx="58" cy="78" r="5" fill="#12303f"/>
+        <circle cx="59.5" cy="76.5" r="1.7" fill="#fff"/>
+        <path d="M44 92 Q52 98 62 95" stroke="#12303f" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+        <circle cx="42" cy="88" r="6" fill="#ffb3c2" opacity=".8"/>
+        <path d="M78 42 Q80 26 70 18 M86 41 Q92 26 104 22 M70 44 Q62 30 50 28" stroke="#7fd4ec" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+        <circle cx="48" cy="24" r="3" fill="#7fd4ec"/><circle cx="70" cy="14" r="3.4" fill="#7fd4ec"/><circle cx="108" cy="18" r="3" fill="#7fd4ec"/>
+        <text x="116" y="126" font-size="19" fill="#7fd4ec">♪</text>
+        <text x="18" y="52" font-size="14" fill="#a8dcf2">✦</text>
+      </svg>
+    </div>
+    <h1>鲸落脚本库</h1>
+    <div class="stats" id="stats"></div>
+  </div>
+
+  <div class="searchwrap">
+    <span class="mag">⌕</span>
+    <input class="search" id="search" type="search" placeholder="搜索应用、规则或功能">
+  </div>
+
+  <div class="platforms" id="platforms">
+    <button class="plat on" data-plat="loon" type="button">Loon</button>
+    <button class="plat" data-plat="qx" type="button">Quantumult X</button>
+  </div>
+
+  <div class="cats" id="cats"></div>
+
+  <div class="listhead">
+    <h2>最近更新<span class="count" id="count"></span></h2>
+    <button class="sort" id="sort" type="button">☰ 按更新</button>
+  </div>
+  <div id="list"></div>
+  <div class="empty" id="empty">没有匹配的脚本</div>
+
+  <section class="log"><h3>更新日志</h3><ul id="changelog"></ul></section>
+  <footer>凭证只保存在本机，不上传</footer>
+</main>
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+<script>
+// ===== 数据：新增脚本往这里加一条即可 =====
+var PLUGINS = [
+  {
+    "id": "cmcc-sign",
+    "name": "中国移动签到",
+    "letter": "移",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/cmcc-sign.png",
+    "color": "linear-gradient(150deg,#2f8fd0,#1c6fb8)",
+    "schedule": "每天 08:05",
+    "version": "v2.3.0",
+    "updated": "2026-12-25",
+    "category": "签到",
+    "desc": "中国移动 App 签到有礼自动签到：每天 08:05 签到并领取累计任务奖励，CK 失效自动刷新，风控静默期自动等待。Loon 版支持多账号（按手机号分账号抓参、依次签到），QX 版为单账号。含周三充值日打卡、周末拓展活动（周六游戏中心/追剧领福利/玩游戏抽话费）、AI豆任务、AI豆苗养成记；AI豆兑换话费券与限时秒杀默认关（关时只查余额/活动，豆够了自己开兑换）。插件内有独立开关，每个号只发一条汇总通知。基于 ZenmoFeiShi/Qx 适配，活动移植自 mli84。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "依次登录每个中国移动账号，打开中国移动 App → 我的 → 签到有礼，进入签到页一次完成抓参",
+      "每个账号抓参成功会弹通知，之后每天 08:05 自动签到"
+    ],
+    "mitm": "wx.10086.cn, client.app.coc.10086.cn",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/cmcc_sign_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/CMCCSign.plugin",
+      "note": "多账号版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/cmcc-sign.snippet",
+      "note": "鲸落版，多账号全活动",
+      "task": "5 8 * * * https://raw.githubusercontent.com/emby77/wla/main/cmcc_sign_loon.js?v=2.3.4, tag=中国移动签到, img-url=https://raw.githubusercontent.com/emby77/wla/main/icons/cmcc-sign.png, enabled=true"
+    }
+  },
+  {
+    "id": "unicom-sign",
+    "name": "中国联通签到",
+    "letter": "联",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/unicom-sign.jpg",
+    "color": "linear-gradient(150deg,#e60012,#e60012)",
+    "schedule": "15 8 * * *",
+    "version": "v1.0.0",
+    "updated": "2026-12-25",
+    "category": "签到",
+    "desc": "联通每日签到+月签礼+签到任务+通通乡村，凭证自动续期。原作者 xiaotaiye88。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开中国联通 App 一次完成抓参",
+      "每天 08:15 自动运行，开关和时间在插件设置里改"
+    ],
+    "mitm": "loginxx.10010.com, m.client.10010.com, activity.10010.com, act.10010.com",
+    "source": "https://github.com/xiaotaiye88/qx-jd-scripts",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/Unicom.plugin",
+      "note": "鲸落版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/unicom.snippet",
+      "task": "15 8 * * * https://raw.githubusercontent.com/xiaotaiye88/qx-jd-scripts/master/unicom10010.js, tag=中国联通签到, enabled=true"
+    }
+  },
+  {
+    "id": "telecom-draw",
+    "name": "中国电信会员抽奖",
+    "letter": "电",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/telecom-draw.png",
+    "color": "linear-gradient(150deg,#004ea2,#004ea2)",
+    "schedule": "0 9 * * *",
+    "version": "v1.0.0",
+    "updated": "2026-12-25",
+    "category": "签到",
+    "desc": "电信5G会员周三抽奖+权益商城幸运抽奖+权益包自动领取。原作者 TomCatXue。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开电信营业厅 App 或微信小程序进会员页抓参",
+      "每天 09:00 自动运行"
+    ],
+    "mitm": "waphub.189.cn, wappark.189.cn, mapi-h5.bestpay.com.cn, cdn.bestpay.cn",
+    "source": "https://github.com/TomCatXue/MyCookieCenter",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/Telecom.plugin",
+      "note": "鲸落版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/telecom.snippet",
+      "task": "0 9 * * * https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/telecom/telecom_draw.js, tag=电信会员抽奖, enabled=true"
+    }
+  },
+  {
+    "id": "pdddk",
+    "name": "拼多多打卡",
+    "letter": "打",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/pdddk.jpg",
+    "color": "linear-gradient(150deg,#e02e24,#c81e1e)",
+    "schedule": "每天 08:18",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "签到",
+    "desc": "拼多多每日自动打卡：进入百亿补贴会员打卡页一次自动获取或刷新 CK，之后每天 08:18 自动打卡。基于 ZenmoFeiShi/Qx 的 pdddk.js v1.2.0 适配。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开拼多多，进入百亿补贴会员打卡页一次完成抓参",
+      "之后每天 08:18 自动打卡，也可在插件里手动运行"
+    ],
+    "mitm": "m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/pdddk_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/PDDSign.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/pdddk.snippet",
+      "note": "脚本来自原作者",
+      "task": "18 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pdddk.js?v=1.2.0, tag=拼多多打卡, enabled=true"
+    }
+  },
+  {
+    "id": "pdd-manor",
+    "name": "拼多多多多果园",
+    "letter": "果",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/pdddk.jpg",
+    "color": "linear-gradient(150deg,#e02e24,#e02e24)",
+    "schedule": "30 7,12,19 * * *",
+    "version": "v1.0.0",
+    "updated": "2026-12-25",
+    "category": "签到",
+    "desc": "多多果园三餐领水、滴水壶、达标任务、好友偷水、自动浇水。原作者 xiaotaiye88。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开多多果园（微信小程序或 App）一次完成抓参",
+      "每天 7:30/12:30/19:30 自动运行"
+    ],
+    "mitm": "mobile.yangkeduo.com, api.pinduoduo.com, *.yangkeduo.com",
+    "source": "https://github.com/xiaotaiye88/qx-jd-scripts",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/PDDManor.plugin",
+      "note": "鲸落版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/pdd-manor.snippet",
+      "task": "30 7,12,19 * * * https://raw.githubusercontent.com/xiaotaiye88/qx-jd-scripts/master/pdd_manor.js, tag=多多果园, enabled=true"
+    }
+  },
+  {
+    "id": "jd-dwapp",
+    "name": "京东积分换话费",
+    "letter": "京",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/jd-dwapp.png",
+    "color": "linear-gradient(150deg,#e2231a,#b8160f)",
+    "schedule": "每天 02:38 / 15:38",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "签到",
+    "desc": "京东「首页-赚话费」自动签到做任务，积分换话费。打开京东 App 随便逛逛自动抓 Cookie，多账号按 pt_pin 去重。基于 xiaotaiye88/qx-jd-scripts 的 jd_dwapp.qx.js（上游 6dylan6/jdpro）适配。脚本较大，首次运行加载稍慢。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开京东 App 随便逛逛，自动抓 Cookie",
+      "每天 02:38、15:38 自动运行"
+    ],
+    "mitm": "api.m.jd.com, sh.jd.com",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/jd_dwapp_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/JDDwapp.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/jd-dwapp.snippet",
+      "note": "脚本来自原作者",
+      "task": "38 2,15 * * * https://raw.githubusercontent.com/xiaotaiye88/qx-jd-scripts/master/scripts/jd_dwapp.qx.js?v=v202611260704, tag=积分换话费, enabled=true"
+    }
+  },
+  {
+    "id": "qqmusic",
+    "name": "QQ音乐签到",
+    "letter": "音",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/qqmusic.png",
+    "color": "linear-gradient(150deg,#31c27c,#1a9e5c)",
+    "schedule": "每 5 分钟",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "签到",
+    "desc": "QQ音乐每日签到、续期、抽奖，复查并领取已达标奖励；听歌、收藏、看视频等任务需在客户端完成，累计视频合并显示进度。每 5 分钟自动运行一轮。基于 ZenmoFeiShi/Qx 的 qqmusic.js v2.0.1 适配。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开 QQ 音乐，进入金币签到页一次完成抓参",
+      "之后每 5 分钟自动签到、领奖、抽奖，也可在插件里手动运行"
+    ],
+    "mitm": "u6.y.qq.com",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/qqmusic_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/QQMusic.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/qqmusic.snippet",
+      "note": "脚本来自原作者",
+      "task": "0,5,10,15,20,25,30,35,40,45,50,55 * * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/qqmusic.js?v=2.0.1, tag=QQ音乐全部任务, enabled=true"
+    }
+  },
+  {
+    "id": "pingme-wetalk",
+    "name": "PingMe & WeTalk 签到",
+    "letter": "P",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/pingme-wetalk.png",
+    "color": "linear-gradient(150deg,#7b5cd6,#5a3ec8)",
+    "schedule": "每天 08:25 / 08:55",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "签到",
+    "desc": "PingMe 与 WeTalk 每日签到 + 5 次视频奖励，自动获取 CK。两 App 逻辑相同，Loon 版合并在一个插件里：PingMe 每天 08:25、WeTalk 每天 08:55。QX 版为两个独立重写。基于 ZenmoFeiShi/Qx 的 pingme.js / wetalk.js v1.0.1 适配。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "分别打开 PingMe、WeTalk App 进一次首页完成抓参",
+      "之后每天自动签到并领 5 次视频奖励"
+    ],
+    "mitm": "api.pingmeapp.net, api.wetalkapp.com",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/pingme_wetalk_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/PingMeWeTalk.plugin",
+      "note": "双 App 合并版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/pingme.snippet",
+      "note": "PingMe 重写；WeTalk 重写见仓库 docs/qx/wetalk.snippet",
+      "task": "25 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pingme.js?v=1.0.1, tag=PingMe签到与5次视频, enabled=true\n55 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/wetalk.js?v=1.0.1, tag=WeTalk签到与5次视频, enabled=true"
+    }
+  },
+  {
+    "id": "cmcc-ad-clean",
+    "name": "中国移动净化",
+    "letter": "净",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/cmcc-sign.png",
+    "color": "linear-gradient(150deg,#2f8fd0,#1c6fb8)",
+    "schedule": "去广告净化",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "去广告",
+    "desc": "中国移动 App 净化：去除开屏广告、首页弹窗与悬浮广告、推荐区块，精简底部导航与我的页，清除红点角标、推送、Toast 与搜索热词。基于 ZenmoFeiShi/Qx 的 cmcc-ad-clean v1.0.0 适配。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "重启中国移动 App 即可生效"
+    ],
+    "mitm": "client.app.coc.10086.cn, res.app.coc.10086.cn",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/cmcc_ad_clean_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/CMCCAdClean.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/cmcc-ad-clean.snippet",
+      "note": "脚本来自原作者"
+    }
+  },
+  {
+    "id": "pinduoduo",
+    "name": "拼多多净化",
+    "letter": "拼",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/pdddk.jpg",
+    "color": "linear-gradient(150deg,#e02e24,#c81e1e)",
+    "schedule": "去广告净化",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "去广告",
+    "desc": "拼多多净化：底栏精简为首页 / 聊天 / 我的，净化弹窗与推荐，拦截广告域名。基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0）。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "重启拼多多 App 即可生效"
+    ],
+    "mitm": "api.pinduoduo.com",
+    "source": "https://raw.githubusercontent.com/emby77/wla/main/pinduoduo_loon.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/Pinduoduo.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/pinduoduo.snippet",
+      "note": "脚本来自原作者"
+    }
+  },
+  {
+    "id": "qishui",
+    "name": "汽水音乐净化",
+    "letter": "汽",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/qishui.jpg",
+    "color": "linear-gradient(150deg,#00c2a8,#009e8a)",
+    "schedule": "常驻",
+    "version": "v1.0.0",
+    "updated": "2026-12-25",
+    "category": "去广告",
+    "desc": "汽水音乐开屏/弹窗/播放器推广/视频流/会员弹窗净化，Jard1n + 可莉 + sooyaabo + 奶思四家合并版。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "开关在插件设置里改"
+    ],
+    "mitm": "beta-luna.douyin.com, api.qishui.com, conf.qishui.com 等",
+    "source": "https://quantumultx.x77.kdns.fr/m/qishui.conf",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/Qishui.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/qishui.snippet",
+      "note": "规则来自原作者"
+    }
+  },
+  {
+    "id": "youtube",
+    "name": "YouTube增强",
+    "letter": "Y",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/youtube.jpg",
+    "color": "linear-gradient(150deg,#ff0000,#ff0000)",
+    "schedule": "去广告净化",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "去广告",
+    "desc": "去广告、自动最高画质、Shorts 与首页推荐过滤、原生简体字幕与独立翻译。基于 ZenmoFeiShi/Qx 适配，Loon 版运行时拉取上游最新版。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "重启对应 App 即可生效"
+    ],
+    "mitm": "*.googlevideo.com, www.youtube.com, m.youtube.com, s.youtube.com, youtubei.googleapis.com",
+    "source": "https://github.com/ZenmoFeiShi/Qx",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/Zen-youtube.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/youtube.snippet",
+      "note": "脚本来自原作者"
+    }
+  },
+  {
+    "id": "wxpure",
+    "name": "微信小程序合集净化",
+    "letter": "微",
+    "icon": "https://raw.githubusercontent.com/emby77/wla/main/icons/wxpure.jpg",
+    "color": "linear-gradient(150deg,#07c160,#07c160)",
+    "schedule": "去广告净化",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
+    "category": "去广告",
+    "desc": "小桔充电、云快充、美团小程序等页面净化。基于 ZenmoFeiShi/Qx 适配，Loon 版运行时拉取上游最新版。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "重启对应 App 即可生效"
+    ],
+    "mitm": "energy.xiaojukeji.com, gw3.ykccn.com, wx.17u.cn, web.meituan.com, npay.meituan.com, mapi.dianping.com, a1d5b283e-wx621112590b635086.sh.wxgateway.com, apimobile.meituan.com",
+    "source": "https://github.com/ZenmoFeiShi/Qx",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/Zen-wxpure.plugin",
+      "note": "Loon 适配版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/wla/main/docs/qx/wxpure.snippet",
+      "note": "脚本来自原作者"
+    }
+  }
+];
+var CATEGORIES = ["全部", "去广告", "会员", "签到", "工具"];
+var CHANGELOG = [
+  "2026-12-25 面板精简：只留常用 11 条",
+  "2026-12-25 中国移动签到 v2.3.0：周三/周末/AI豆全套合并",
+  "2026-12-25 新增 中国电信会员抽奖、中国联通签到、多多果园、汽水音乐净化"
+];
+// ===== 状态 =====
+var curPlat = "loon", curCat = "全部", query = "", sortByUpdate = true;
+var favs = {};
+try { favs = JSON.parse(localStorage.getItem("whale-favs") || "{}"); } catch (e) {}
+try { if (localStorage.getItem("whale-theme") === "light") document.documentElement.classList.add("light"); } catch (e) {}
+var listEl = document.getElementById("list"), emptyEl = document.getElementById("empty"),
+    catsEl = document.getElementById("cats"), sheet = document.getElementById("sheet"),
+    backdrop = document.getElementById("backdrop"), toastEl = document.getElementById("toast");
+var toastTimer;
+function toast(msg){
+  toastEl.textContent = msg; toastEl.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 1800);
+}
+function copyText(t, msg){
+  navigator.clipboard.writeText(t).then(function(){ toast(msg || "已复制"); },
+    function(){ toast("复制失败，长按链接手动复制"); });
+}
+function importUrl(p){
+  var d = p[curPlat];
+  if (curPlat === "loon") return "loon://import?plugin=" + encodeURIComponent(d.url);
+  var res = { rewrite_remote: [d.url + ", tag=" + p.name + ", update-interval=172800, opt-parser=false, enabled=true"] };
+  return "quantumult-x:///add-resource?remote-resource=" + encodeURIComponent(JSON.stringify(res));
+}
+function freshText(dateStr){
+  var days = Math.floor((Date.now() - new Date(dateStr + "T00:00:00").getTime()) / 86400000);
+  if (days <= 0) return "今日更新";
+  if (days === 1) return "昨日更新";
+  if (days < 30) return days + " 天前更新";
+  return dateStr + " 更新";
+}
+// 气泡
+for (var i = 0; i < 9; i++) {
+  var b = document.createElement("span");
+  b.className = "bubble";
+  var sz = 5 + Math.random() * 11;
+  b.style.width = b.style.height = sz + "px";
+  b.style.left = (Math.random() * 92) + "%";
+  b.style.top = (Math.random() * 150) + "px";
+  b.style.animationDelay = (Math.random() * 4) + "s";
+  document.querySelector(".hero").appendChild(b);
+}
+// 顶栏按钮
+document.getElementById("theme").onclick = function(){
+  var light = document.documentElement.classList.toggle("light");
+  try { localStorage.setItem("whale-theme", light ? "light" : "dark"); } catch (e) {}
+};
+document.getElementById("help").onclick = function(){
+  openSheet({
+    name: "使用说明", version: "", category: "工具", updated: "",
+    desc: "在装有 Loon 或 Quantumult X 的设备上打开本页，先在上方切换到你的平台，再点卡片上的「导入」即可一键添加。QX 的定时任务需要点详情里的「复制定时任务」后到 QX 里粘贴。所有脚本的凭证都只保存在本机，不会上传。",
+    steps: ["切换平台：Loon / Quantumult X", "点「导入」添加插件或远程重写", "按详情里的步骤完成抓参，之后自动运行"],
+    loon: { url: "https://raw.githubusercontent.com/emby77/wla/main/" },
+    qx: { url: "https://raw.githubusercontent.com/emby77/wla/main/" }
+  }, true);
+};
+// 分类
+CATEGORIES.concat(["★"]).forEach(function(c){
+  var b = document.createElement("button");
+  b.className = "cat" + (c === curCat ? " on" : "");
+  b.textContent = c === "★" ? "收藏" : c;
+  b.dataset.cat = c;
+  b.onclick = function(){ curCat = c; render(); };
+  catsEl.appendChild(b);
+});
+Array.prototype.forEach.call(document.querySelectorAll(".plat"), function(b){
+  b.onclick = function(){
+    curPlat = b.dataset.plat;
+    Array.prototype.forEach.call(document.querySelectorAll(".plat"), function(x){ x.classList.toggle("on", x === b); });
+    render();
+  };
+});
+document.getElementById("search").addEventListener("input", function(e){
+  query = e.target.value.trim().toLowerCase(); render();
+});
+document.getElementById("sort").onclick = function(){
+  sortByUpdate = !sortByUpdate;
+  this.textContent = sortByUpdate ? "☰ 按更新" : "☰ 按名称";
+  render();
+};
+var catCount = CATEGORIES.length - 1;
+document.getElementById("stats").textContent = PLUGINS.length + " 条规则 · " + catCount + " 个分类";
+// ===== 列表 =====
+function visible(p){
+  if (!p[curPlat]) return false;
+  if (curCat === "★" && !favs[p.id]) return false;
+  if (curCat !== "全部" && curCat !== "★" && p.category !== curCat) return false;
+  if (query && (p.name + p.desc + p.category).toLowerCase().indexOf(query) === -1) return false;
+  return true;
+}
+function render(){
+  Array.prototype.forEach.call(catsEl.children, function(b){ b.classList.toggle("on", b.dataset.cat === curCat); });
+  var items = PLUGINS.filter(visible).slice();
+  items.sort(function(a, b){
+    return sortByUpdate ? (a.updated < b.updated ? 1 : -1) : a.name.localeCompare(b.name, "zh");
+  });
+  document.getElementById("count").textContent = items.length;
+  listEl.innerHTML = "";
+  items.forEach(function(p){
+    var d = p[curPlat];
+    var card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML =
+      '<button class="fav' + (favs[p.id] ? " on" : "") + '" type="button" aria-label="收藏">★</button>' +
+      '<div class="row">' +
+        (p.icon
+          ? '<img class="ico" src="' + p.icon + '" alt="" onerror="this.outerHTML=\'<div class=&quot;ico&quot; style=&quot;background:' + (p.color || "#2f8fd0") + '&quot;>' + (p.letter || p.name[0]) + '</div>\'">'
+          : '<div class="ico" style="background:' + (p.color || "#2f8fd0") + '">' + (p.letter || p.name[0]) + "</div>") +
+        '<div class="grow"><h3></h3><div class="sub">' +
+          (p.schedule || p.category) + " · " + (curPlat==="loon"?"Loon":"Quantumult X") + (d.note ? " " + d.note : "") + ' · <span class="fresh">' + freshText(p.updated) + "</span>" +
+        "</div></div>" +
+        '<a class="import" href="' + importUrl(p) + '">导入 ' + (curPlat==="loon"?"Loon":"QX") + '</a>' +
+      "</div><p></p>";
+    card.querySelector("h3").textContent = p.name;
+    card.querySelector("p").textContent = p.desc;
+    card.querySelector(".fav").addEventListener("click", function(e){
+      e.stopPropagation();
+      if (favs[p.id]) delete favs[p.id]; else favs[p.id] = 1;
+      try { localStorage.setItem("whale-favs", JSON.stringify(favs)); } catch (err) {}
+      render();
+    });
+    card.querySelector(".import").addEventListener("click", function(e){ e.stopPropagation(); });
+    card.addEventListener("click", function(){ openSheet(p); });
+    listEl.appendChild(card);
+  });
+  emptyEl.style.display = items.length ? "none" : "block";
+  emptyEl.textContent = curCat === "★" ? "还没有收藏，点卡片右上角的星标收藏" :
+    (curCat !== "全部" ? "这个分类还没有脚本" : "没有匹配的脚本");
+}
+// ===== 详情弹窗 =====
+function openSheet(p, isHelp){
+  var d = p[curPlat];
+  var platName = curPlat === "loon" ? "Loon" : "Quantumult X";
+  sheet.innerHTML =
+    '<div class="grab"></div>' +
+    "<h2></h2>" + (p.version ? "<span class='ver'>" + p.version + "</span>" : "") +
+    '<div class="badges">' +
+      '<span class="badge">' + platName + (d.note ? " · " + d.note : "") + "</span>" +
+      '<span class="badge">' + p.category + "</span>" +
+      (p.updated ? '<span class="badge">' + freshText(p.updated) + "</span>" : "") +
+    "</div>" +
+    "<p></p>" +
+    (p.steps ? '<ol class="steps">' + p.steps.map(function(s){ return "<li>" + s + "</li>"; }).join("") + "</ol>" : "") +
+    (p.mitm ? '<div class="mitm">MitM 域名：' + p.mitm + "</div>" : "") +
+    (isHelp ? "" : '<code class="url"></code>') +
+    '<div class="actions">' +
+      (isHelp ? "" : '<a class="btn" href="' + importUrl(p) + '">一键导入 ' + (curPlat === "loon" ? "Loon" : "QX") + "</a>") +
+      (isHelp ? "" : '<button class="btn ghost" id="cp" type="button">复制链接</button>') +
+      (d.task ? '<button class="btn ghost" id="cpt" type="button">复制定时任务</button>' : "") +
+      (p.source ? '<a class="btn ghost" href="' + p.source + '" target="_blank" rel="noopener">查看脚本</a>' : "") +
+      (isHelp ? '<button class="btn" id="close2" type="button">知道了</button>'
+              : '<button class="btn ghost" id="share" type="button">分享</button>') +
+    "</div>";
+  sheet.querySelector("h2").textContent = p.name;
+  sheet.querySelector("p").textContent = p.desc;
+  var code = sheet.querySelector("code");
+  if (code) code.textContent = d.url;
+  var cp = sheet.querySelector("#cp");
+  if (cp) cp.onclick = function(){ copyText(d.url, "链接已复制"); };
+  var cpt = sheet.querySelector("#cpt");
+  if (cpt) cpt.onclick = function(){ copyText(d.task, "定时任务已复制，去 QX 粘贴"); };
+  var share = sheet.querySelector("#share");
+  if (share) share.onclick = function(){
+    copyText(location.origin + location.pathname + "#rule/" + p.id, "分享链接已复制");
+  };
+  var close2 = sheet.querySelector("#close2");
+  if (close2) close2.onclick = closeSheet;
+  backdrop.classList.add("show"); sheet.classList.add("show");
+  if (!isHelp && p.id) history.replaceState(null, "", "#rule/" + p.id);
+}
+function closeSheet(){
+  backdrop.classList.remove("show"); sheet.classList.remove("show");
+  history.replaceState(null, "", location.pathname);
+}
+backdrop.addEventListener("click", closeSheet);
+document.getElementById("changelog").innerHTML =
+  CHANGELOG.map(function(s){ return "<li>" + s + "</li>"; }).join("");
+render();
+var m = location.hash.match(/^#rule\/(.+)$/);
+if (m) {
+  var hit = PLUGINS.filter(function(p){ return p.id === m[1]; })[0];
+  if (hit) openSheet(hit);
+}
+</script>
+</body>
+</html>
