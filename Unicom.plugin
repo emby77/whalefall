@@ -3,7 +3,6 @@
 #!author = Whale Fall（原作者 xiaotaiye88）
 #!homepage = https://github.com/emby77/whale-cove
 #!tag = 签到,中国联通
-#!icon = https://raw.githubusercontent.com/emby77/whalefall/main/icons/unicom-sign.jpg
 
 [Argument]
 arg1 = switch,true,tag=签到任务

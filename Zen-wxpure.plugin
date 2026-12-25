@@ -2,7 +2,6 @@
 #!desc = 小桔充电、云快充、美团小程序等页面净化。基于 ZenmoFeiShi/Qx 适配，运行时拉取上游最新版。
 #!author = Whale Fall（原作者 TG@ZenMoFiShi）
 #!homepage = https://github.com/emby77/whale-cove
-#!icon = https://raw.githubusercontent.com/emby77/whalefall/main/icons/wxpure.jpg
 #!tag = 去广告
 
 [Argument]

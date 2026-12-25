@@ -2,7 +2,6 @@
 #!desc = 底栏精简为首页 / 聊天 / 我的，净化弹窗与推荐，拦截广告域名。基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0）。
 #!author = Whale Cove（原作者 怎么肥事）
 #!homepage = https://github.com/emby77/whale-cove
-#!icon = https://raw.githubusercontent.com/emby77/whalefall/main/icons/pinduoduo.jpg
 #!tag = 去广告,拼多多
 
 [Argument]
