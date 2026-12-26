@@ -1073,7 +1073,7 @@ async function runLottery(st, sess, cfg) {
         var r = await wedApi(st, sess, "GET", CMCC_BASE + "/qwhdhub/diyLottery/lotterySafely/" + cfg.component);
         var won = r.code === "SUCCESS" && Array.isArray(r.data) ? r.data[0] : null;
         if (won) results.push(String(won.prizeName || "?"));
-        else if (r.code === "SUCCESS" || r.code === "NOT_WON") { results.push("未中奖"); if (cfg.stopOnMiss) break; }
+        else if (r.code === "SUCCESS" || r.code === "NOT_WON" || r.code === "NO_WON") { results.push("未中奖"); if (cfg.stopOnMiss) break; }
         else { results.push("失败(" + r.code + " " + (r.msg || "") + ")"); break; }
         await cmccSleep(1200 + Math.random() * 1600);
     }
@@ -2265,6 +2265,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false };
         else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
         else if (__mode === "games") __opts = { wed: false, games: true };
+        else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true };
     }
     cmccTask(__opts).catch(function (err) {
         cmccLog("任务失败：" + cmccError(err));
