@@ -32,7 +32,6 @@ cron {arg11} script-path=https://raw.githubusercontent.com/emby77/whalefall/main
 
 http-request ^https:\/\/wap\.yn\.10086\.cn\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_yn_turn_capture.js, requires-body=false, timeout=30, tag=天天大转盘抓参, enable={arg2}
 
-http-request ^https:\/\/(wx|touch)\.10086\.cn\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_call_capture.js, requires-body=false, timeout=30, tag=打电话领话费抓参, enable={arg2}
 
 [MITM]
-hostname = wx.10086.cn, client.app.coc.10086.cn, wap.yn.10086.cn, touch.10086.cn
+hostname = wx.10086.cn, client.app.coc.10086.cn, wap.yn.10086.cn
