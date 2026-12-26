@@ -1025,7 +1025,7 @@ var GAME_ACTS = [
       signDo: ["POST", "/qwhdhub/api/diySaturdayGame/clockIn"], signQuery: ["POST", "/qwhdhub/api/diySaturdayGame/getClockInStatus"],
       signed: function (d) { return !!d.signed || /已签到/.test(d.message || ""); },
       taskComponent: "50HQAg0-9YaSW4St7MDT",
-      lottery: { component: "50HQAg0-9YaSW4St7MDT", walletKey: "remainGameVal", cost: 10, countKey: "remain", weekday: 6, startHour: 12, label: "游戏币", stopOnMiss: true } },
+      lottery: { component: "50HQAg0-9YaSW4St7MDT", walletKey: "remainGameVal", cost: 10, countKey: "remain", weekday: 6, startHour: 12, label: "游戏币", stopOnMiss: false } },
     { name: "追剧领福利", entry: CMCC_BASE + "/qwhdhub/diy-client/1126082530?A_C_CODE=10hep1ZhkL&channelId=P00000119581",
       signDo: ["GET", "/qwhdhub/api/diyVideoDayRedesign/sign/doSign"], signQuery: ["GET", "/qwhdhub/api/diyVideoDayRedesign/sign/querySignStatus"],
       signed: function (d) { return d.todaySignFlag === "1"; },
