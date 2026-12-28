@@ -1,6 +1,6 @@
 // QQ音乐 签到与金币领奖 · Loon 版
 // 基于 ZenmoFeiShi/Qx 的 qqmusic.js v2.0.1 适配（原作者 TG@ZenMoFiShi，仓库无 LICENSE，仅供个人学习自用）
-// 用法：导入插件后进入 QQ 音乐金币签到页一次抓参；之后每 5 分钟自动签到、领奖、抽奖（与原版一致）
+// 用法：导入插件后进入 QQ 音乐金币签到页一次抓参；之后每 5 分钟自动签到、做收藏/关注行为任务、领奖、抽奖
 // ===== Loon 兼容层 =====
 const $prefs = {
   valueForKey: function (k) { const v = $persistentStore.read(k); return v === undefined ? null : v; },
@@ -22,9 +22,9 @@ const $task = {
   }
 };
 // ===== 原脚本逻辑 =====
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const INTERVAL = 2000;
-const WINDOW_MS = 50000;
+const WINDOW_MS = 150000;
 const LOCK = 'qqmusic_loon_lock';
 const QK = 'qqmusic_loon_data';
 const QLOG = 'qqmusic_loon_logs';
@@ -468,8 +468,259 @@ async function queryTasks(data,stats) {
     }
 }
 
+
+// ===== App 行为类任务（收藏歌曲/歌单/有声书、关注歌手）=====
+// 参考 ShuiLiZe/QingLong app_task_report 链路：查原状态 -> 做动作 -> 重查任务
+// State 1->2 -> 撤销临时收藏/关注，领奖走现有 AwardTaskPrize 流程。
+const BEHAVIOR_TASK_IDS = {favorite_song:'Z1mKlEI',favorite_playlist:'ZBiJs9',favorite_audiobook:'Z5bnvq',follow_singer:'2wgcMV'};
+const BEHAVIOR_TYPES = {favorite_song:8,favorite_playlist:9,favorite_audiobook:36,follow_singer:13};
+const BEHAVIOR_TYP_IDS = {'2tuNRp':'favorite_song','CeYSX':'favorite_audiobook'};
+const BEHAVIOR_CANDIDATES = {favorite_playlist:['9611383852'],favorite_audiobook:['93654004'],follow_singer:['0039zms40xSD5K']};
+const BEHAVIOR_LABELS = {favorite_song:'收藏歌曲',favorite_playlist:'收藏歌单',favorite_audiobook:'收藏有声书',follow_singer:'关注歌手'};
+
+function behaviorKind(t) {
+    if (excludedTask(t) || number(t.State) !== 1) return '';
+    for (const kind of Object.keys(BEHAVIOR_TASK_IDS)) if (String(t.ID) === BEHAVIOR_TASK_IDS[kind]) return kind;
+    for (const kind of Object.keys(BEHAVIOR_TYPES)) if (number(t.Type) === BEHAVIOR_TYPES[kind]) return kind;
+    return BEHAVIOR_TYP_IDS[String(t.TaskActTypID || '')] || '';
+}
+function sleepMs(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function appOk(node) {
+    if (!node || typeof node !== 'object') return false;
+    if (node.code !== undefined && number(node.code) !== 0) return false;
+    const d = node.data;
+    if (!d || typeof d !== 'object') return true;
+    for (const k of ['retCode','RetCode','ret','Ret','code']) if (k in d && number(d[k]) !== 0) return false;
+    if ((typeof d.result === 'number' || typeof d.result === 'string') && number(d.result) !== 0) return false;
+    return true;
+}
+async function appNode(data, method, module, param, options) {
+    const r = await appPost(data, method, {module, method, param}, options);
+    return (r && r.req_0) || {};
+}
+async function minaNode(data, method, module, param) {
+    guard(data);
+    const r = await fetchJSON(MINI, {
+        comm:{uin:Number(data.uin),authst:data.authst,mina:1,appid:'wxada7aab80ba27074',ct:29,cv:0,format:'json'},
+        req_0:{module,method,param}
+    }, 'uin=o' + data.uin + '; qm_keyst=' + data.authst);
+    return (r && r.req_0) || {};
+}
+function behaviorStatus(v) {
+    if (v === true || v === 1 || v === '1' || v === 'true') return true;
+    if (v === false || v === 0 || v === '0' || v === 'false') return false;
+    return null;
+}
+function targetStatus(root, target) {
+    target = String(target);
+    const stack = [root]; let seen = 0;
+    while (stack.length && seen < 4000) {
+        seen++;
+        const v = stack.pop();
+        if (Array.isArray(v)) { for (const x of v) stack.push(x); continue; }
+        if (!v || typeof v !== 'object') continue;
+        if (target in v) { const g = behaviorStatus(v[target]); if (g !== null) return g; }
+        for (const k of ['id','userid','userId','mid','singerMID','singerMid']) {
+            if (String(v[k] || '') === target) {
+                for (const sk of ['status','follow','followed','isFollow','fav','isFav','operation','oper']) {
+                    if (sk in v) { const g = behaviorStatus(v[sk]); if (g !== null) return g; }
+                }
+            }
+        }
+        for (const k of Object.keys(v)) if (v[k] && typeof v[k] === 'object') stack.push(v[k]);
+    }
+    return null;
+}
+function followStatus(dataObj, target, maps) {
+    if (!dataObj || typeof dataObj !== 'object') return null;
+    const got = targetStatus(dataObj, target);
+    if (got !== null) return got;
+    if (!maps) return null;
+    const entries = [];
+    for (const k of maps) {
+        const m = dataObj[k];
+        if (m && typeof m === 'object' && !Array.isArray(m)) entries.push(...Object.values(m));
+    }
+    return entries.length === 1 ? behaviorStatus(entries[0]) : null;
+}
+function behaviorValues(root, keys) {
+    const out = [], stack = [root];
+    while (stack.length) {
+        const v = stack.pop();
+        if (Array.isArray(v)) { for (const x of v) stack.push(x); continue; }
+        if (!v || typeof v !== 'object') continue;
+        for (const k of Object.keys(v)) {
+            const item = v[k];
+            if (keys.includes(k) && (typeof item === 'string' || typeof item === 'number')) out.push(String(item));
+            if (item && typeof item === 'object') stack.push(item);
+        }
+    }
+    return out;
+}
+async function waitTaskReady(data, task, stats) {
+    for (let i = 0; i < 4; i++) {
+        await sleepMs(1500);
+        if (remaining() < 6000) break;
+        try {
+            const group = await scan(data, task._src, stats);
+            const t = group.get(taskKey(task));
+            if (t && number(t.State) === 2) return true;
+            if (t && number(t.State) === 3) return true;
+        } catch (e) { qlog('行为', '任务状态复查异常：' + errText(e)); }
+    }
+    return false;
+}
+async function searchCandidates(data, searchType) {
+    const node = await appNode(data, 'DoSearchForQQMusicMobile', 'music.search.SearchCgiService', {
+        query:'音乐',highlight:1,searchid:'',sub_searchid:0,search_type:searchType,sin:0,ein:29,
+        page_num:1,num_per_page:15,cat:2,grp:1,remoteplace:'txt.mqq.all',multi_zhida:1
+    }, {ct:1,cv:200605});
+    if (!appOk(node)) return [];
+    const d = node.data || {};
+    if (searchType === 4) return behaviorValues(d, ['dissid']).filter(v => /^\d+$/.test(v));
+    return behaviorValues(d, ['mid','singerMID','singer_mid']).filter(v => /^[A-Za-z0-9]{10,20}$/.test(v));
+}
+async function songCandidates(data) {
+    const node = await minaNode(data, 'GetDetail', 'music.musicToplist.Toplist', {topId:26,offset:0,num:10,withTags:true});
+    const body = (node.data && node.data.data) || {};
+    const out = [];
+    for (const s of body.song || []) {
+        const id = number(s && s.songId);
+        if (id) out.push({songId:id, songType:number(s.songType) || 0});
+    }
+    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i],out[j]] = [out[j],out[i]]; }
+    return out;
+}
+async function tryFavoriteSong(data, task, stats) {
+    let candidates;
+    try { candidates = await songCandidates(data); }
+    catch (e) { return [false, '候选获取失败：' + errText(e)]; }
+    let tried = 0, lastNote = '';
+    for (const song of candidates) {
+        if (remaining() < 12000) return [false, '时间不足，下轮继续'];
+        let node;
+        try {
+            node = await appNode(data, 'AddSonglist', 'music.musicasset.PlaylistDetailWrite', {
+                dirId:201,tid:0,bFmtUtf8:true,v_songInfo:[{songId:song.songId,songType:song.songType}]
+            }, {ct:1,cv:200605});
+        } catch (e) { qlog('行为', '收藏歌曲失败：' + errText(e)); continue; }
+        const result = node.data && typeof node.data.result === 'object' ? node.data.result : {};
+        const entries = Array.isArray(result.songlist) ? result.songlist : [];
+        const entry = entries.find(x => x && String(x.songId || x.backendSongId) === String(song.songId));
+        if (!entry || !('existed' in entry)) return [false, '返回结构未知，放弃'];
+        if (number(entry.existed) !== 0) continue;
+        tried++;
+        const ready = await waitTaskReady(data, task, stats);
+        let cleaned = false;
+        try {
+            const del = await appNode(data, 'DelSonglist', 'music.musicasset.PlaylistDetailWrite', {
+                dirId:201,tid:0,bFmtUtf8:true,v_songInfo:[{songId:song.songId,songType:song.songType}]
+            }, {ct:1,cv:200605});
+            cleaned = appOk(del);
+        } catch (e) { qlog('行为', '撤销临时收藏歌曲失败：' + errText(e)); }
+        const note = cleaned ? '临时收藏已撤销' : '临时收藏撤销失败，可能仍有残留';
+        if (!cleaned) stats.issues.push('收藏歌曲临时收藏撤销失败');
+        if (ready) return [true, note];
+        lastNote = note;
+        qlog('行为', '收藏歌曲后任务状态未更新，换下一首候选');
+    }
+    return [false, tried ? '任务状态未更新（已试 ' + tried + ' 首，' + lastNote + '）' : '没找到可收藏的歌曲'];
+}
+async function tryFavByFollow(data, task, stats, kind) {
+    const isPlaylist = kind === 'favorite_playlist';
+    let candidates = [...BEHAVIOR_CANDIDATES[kind]];
+    try {
+        if (isPlaylist) candidates.push(...await searchCandidates(data, 4));
+        else {
+            const node = await appNode(data, 'GetChannelPageV2', 'music.longRadio.LongRadioContent', {
+                tabIndex:-1,abt:'39445_39445003',splashEndInterval:-1,categoryId:'42800344',page:1
+            }, {ct:1,cv:200605});
+            if (appOk(node)) candidates.push(...behaviorValues(node.data || {}, ['albumID','albumId','album_id','radioID','radioId','radio_id']).filter(v => /^\d{6,12}$/.test(v)));
+        }
+    } catch (e) { qlog('行为', BEHAVIOR_LABELS[kind] + '候选搜索失败：' + errText(e)); }
+    candidates = [...new Set(candidates)];
+    for (const id of candidates) {
+        if (remaining() < 12000) return [false, '时间不足，下轮继续'];
+        try {
+            const q = await appNode(data, 'QueryFollowStatus', 'music.follow.FollowStatus',
+                {type:isPlaylist ? 500 : 400, id:String(id)}, {ct:1,cv:200605});
+            if (!appOk(q)) continue;
+            if (followStatus(q.data || {}, id, ['m_user_status','m_singer_status']) !== false) continue;
+            const node = isPlaylist
+                ? await appNode(data, 'FavPlaylist', 'music.musicasset.PlaylistFavWrite', {v_playlistId:[Number(id)]}, {ct:1,cv:200605})
+                : await appNode(data, 'do_favor', 'music.favorSystemWrite.FavorSystem', {reqtype:1,fav_type:1,vec_id:[String(id)]}, {ct:23,cv:0});
+            if (!appOk(node)) continue;
+        } catch (e) { qlog('行为', BEHAVIOR_LABELS[kind] + '失败：' + errText(e)); continue; }
+        const ready = await waitTaskReady(data, task, stats);
+        let cleaned = false;
+        try {
+            const del = isPlaylist
+                ? await appNode(data, 'CancelFavPlaylist', 'music.musicasset.PlaylistFavWrite', {v_playlistId:[Number(id)]}, {ct:1,cv:200605})
+                : await appNode(data, 'do_favor', 'music.favorSystemWrite.FavorSystem', {reqtype:2,fav_type:1,vec_id:[String(id)]}, {ct:23,cv:0});
+            cleaned = appOk(del);
+        } catch (e) { qlog('行为', '撤销临时' + BEHAVIOR_LABELS[kind] + '失败：' + errText(e)); }
+        const note = cleaned ? '临时收藏已撤销' : '临时收藏撤销失败，可能仍有残留';
+        if (!cleaned) stats.issues.push(BEHAVIOR_LABELS[kind] + '临时收藏撤销失败');
+        return ready ? [true, note] : [false, '任务状态未更新（' + note + '）'];
+    }
+    return [false, '没找到可收藏的' + (isPlaylist ? '歌单' : '有声书')];
+}
+async function tryFollowSinger(data, task, stats) {
+    let candidates = [...BEHAVIOR_CANDIDATES.follow_singer];
+    try { candidates.push(...await searchCandidates(data, 7)); }
+    catch (e) { qlog('行为', '歌手候选搜索失败：' + errText(e)); }
+    candidates = [...new Set(candidates)];
+    for (const mid of candidates) {
+        if (remaining() < 12000) return [false, '时间不足，下轮继续'];
+        try {
+            const q = await appNode(data, 'cgi_qry_concern_status', 'music.concern.ConcernSystem',
+                {vec_userinfo:[{usertype:1,userid:mid}]}, {ct:1,cv:200605});
+            if (!appOk(q)) continue;
+            if (followStatus(q.data || {}, mid, ['map_singer_status','map_user_status']) !== false) continue;
+            const node = await appNode(data, 'cgi_concern_user_v2', 'music.concern.ConcernSystem', {
+                bussinesstype:'',source:137,opertype:0,bussinessid:'',userinfo:{userid:mid,usertype:1}
+            }, {ct:23,cv:0});
+            if (!appOk(node)) continue;
+        } catch (e) { qlog('行为', '关注歌手失败：' + errText(e)); continue; }
+        const ready = await waitTaskReady(data, task, stats);
+        let cleaned = false;
+        try {
+            const del = await appNode(data, 'cgi_concern_user_v2', 'music.concern.ConcernSystem', {
+                bussinesstype:'',source:137,opertype:1,bussinessid:'',userinfo:{userid:mid,usertype:1}
+            }, {ct:23,cv:0});
+            cleaned = appOk(del);
+        } catch (e) { qlog('行为', '撤销临时关注歌手失败：' + errText(e)); }
+        const note = cleaned ? '临时关注已撤销' : '临时关注撤销失败，可能仍有残留';
+        if (!cleaned) stats.issues.push('关注歌手临时关注撤销失败');
+        return ready ? [true, note] : [false, '任务状态未更新（' + note + '）'];
+    }
+    return [false, '没找到可关注的歌手'];
+}
+async function doBehaviorTasks(data, stats) {
+    const pending = Array.from(stats.tasks.values()).filter(t => behaviorKind(t));
+    if (!pending.length) { qlog('行为', '无待完成行为任务（收藏/关注）'); return; }
+    qlog('行为', '待完成行为任务 ' + pending.length + ' 项：' + pending.map(t => BEHAVIOR_LABELS[behaviorKind(t)] + '「' + taskTitle(t) + '」').join('、'));
+    for (const task of pending) {
+        const kind = behaviorKind(task);
+        if (!kind) continue;
+        if (remaining() < 15000) { qlog('行为', '时间不足，剩余行为任务下轮继续'); break; }
+        let ok = false, note = '';
+        try {
+            if (kind === 'favorite_song') [ok, note] = await tryFavoriteSong(data, task, stats);
+            else if (kind === 'follow_singer') [ok, note] = await tryFollowSinger(data, task, stats);
+            else [ok, note] = await tryFavByFollow(data, task, stats, kind);
+        } catch (e) {
+            if (e.kind === 'stop' || e.kind === 'later') throw e;
+            note = '异常：' + errText(e);
+        }
+        if (ok) { stats.behaviorDone++; qlog('行为', '已完成：' + taskTitle(task) + '（' + note + '）'); }
+        else { stats.behaviorFail++; qlog('行为', '未完成：' + taskTitle(task) + '（' + note + '）'); }
+    }
+}
+
 async function completeAllTasks(data,stats) {
     await queryTasks(data,stats);
+    await doBehaviorTasks(data,stats);
     const priority = t => video(t) ? 2 : number(t.Type) === 600 ? 1 : 0;
     const queue = Array.from(stats.tasks.values()).filter(t => classify(t) === 'ready').sort((a,b) => priority(a)-priority(b));
     qlog('任务', '去重后 ' + stats.tasks.size + ' 项，可领取 ' + queue.length + ' 项');
@@ -563,6 +814,7 @@ function summarize(stats) {
         counts[kind]++;
     }
     const parts = ['任务领奖 ' + stats.paid.size + ' 次，回执 +' + stats.coins + ' 金币'];
+    if (stats.behaviorDone || stats.behaviorFail) parts.push('行为任务完成 ' + stats.behaviorDone + ' 项' + (stats.behaviorFail ? '，未完成 ' + stats.behaviorFail + ' 项' : ''));
     if (stats.noAmount) parts.push('其中 ' + stats.noAmount + ' 次未提供金额');
     if (stats.balance !== null) parts.push('余额 ' + stats.balance);
     if (stats.tasks.size) {
@@ -582,7 +834,7 @@ function summarize(stats) {
     if (stats.later) parts.push(stats.later);
     if (stats.issues.length) parts.push('异常 ' + stats.issues.length + ' 项：' + stats.issues.slice(0,3).join('；'));
     qlog('汇总',parts.join(' ｜ '));
-    if (stats.first || stats.paid.size || stats.draws || stats.daily.length || stats.issues.length || stats.unknown.size || stats.reconciled || stats.later) {
+    if (stats.first || stats.paid.size || stats.behaviorDone || stats.draws || stats.daily.length || stats.issues.length || stats.unknown.size || stats.reconciled || stats.later) {
         $notify('QQ音乐 · ' + VERSION, parts[0], parts.slice(1).join('\n'));
     }
 }
@@ -601,12 +853,12 @@ async function run() {
     }
     started = Date.now(); day = businessDay();
     const since = started - Number($prefs.valueForKey(LOCK) || 0);
-    if (since >= 0 && since < 120000) { qlog('跳过','上一轮还在运行'); return; }
+    if (since >= 0 && since < 240000) { qlog('跳过','上一轮还在运行'); return; }
     lease = String(started);
     if ($prefs.setValueForKey(lease,LOCK) === false) throw problem('无法保存运行锁');
-    const stats = {first:!today(data.last_daily),daily:[],tasks:new Map(),tried:new Set(),paid:new Set(),unknown:new Set(),coins:0,noAmount:0,draws:0,gifts:[],issues:[],reconciled:0,balance:null,later:''};
+    const stats = {first:!today(data.last_daily),daily:[],tasks:new Map(),tried:new Set(),paid:new Set(),unknown:new Set(),coins:0,noAmount:0,draws:0,gifts:[],issues:[],reconciled:0,balance:null,later:'',behaviorDone:0,behaviorFail:0};
     try {
-        qlog('运行','v' + VERSION + ' · 只领取可领任务 · 间隔 2 秒');
+        qlog('运行','v' + VERSION + ' · 行为任务+领取可领任务 · 间隔 2 秒');
         await pause('本轮启动');
         guard(data);
         if (stats.first && !today(data.last_refresh_day)) {
