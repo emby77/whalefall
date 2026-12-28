@@ -353,6 +353,33 @@ var PLUGINS = [
     }
   },
   {
+    "id": "douyin-lite",
+    "name": "抖音极速版抓参",
+    "letter": "抖",
+    "icon": "",
+    "color": "linear-gradient(150deg,#25f4ee,#fe2c55)",
+    "schedule": "抓参中",
+    "version": "v1.0.0",
+    "updated": "2026-12-28",
+    "category": "签到",
+    "desc": "抓取抖音极速版赚钱/任务页请求（签到/宝箱/金币接口），记录路径与请求体判断能否脚本化；暂不自动做任务，看广告/刷视频类大概率做不了。",
+    "steps": [
+      "一键导入（需已安装并信任 MitM 证书）",
+      "打开抖音极速版赚钱/任务页，点签到、宝箱各一次",
+      "看到抓参通知后告诉 Remy 读记录"
+    ],
+    "mitm": "*.amemv.com, aweme.snssdk.com",
+    "source": "https://raw.githubusercontent.com/emby77/whalefall/main/douyin_lite_capture.js",
+    "loon": {
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/DouyinLite.plugin",
+      "note": "Loon 抓参版"
+    },
+    "qx": {
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/douyin-lite.snippet",
+      "note": "QX 抓参版"
+    }
+  },
+  {
     "id": "pingme-wetalk",
     "name": "PingMe & WeTalk 签到",
     "letter": "P",
@@ -513,6 +540,7 @@ var PLUGINS = [
 ];
 var CATEGORIES = ["全部", "去广告", "会员", "签到", "工具"];
 var CHANGELOG = [
+  "2026-12-28 新增 抖音极速版抓参（判断签到/宝箱接口能否脚本化）",
   "2026-12-25 面板精简：只留常用 11 条",
   "2026-12-25 中国移动签到 v2.3.0：周三/周末/AI豆全套合并",
   "2026-12-25 新增 中国电信会员抽奖、中国联通签到、多多果园、汽水音乐净化"
