@@ -108,6 +108,7 @@ async function runAccount(label, acc) {
     return;
   }
   if (avail <= 0) lines.push('今日抽奖次数已用完');
+  const wonIds = new Set(((init.json.resultObj || {}).giftMonList || []).map(g => g && g.id));
   let draws = 0;
   while (avail > 0 && draws < 5) {
     const rt = await riskToken(ck);
@@ -117,11 +118,20 @@ async function runAccount(label, acc) {
       '&reqUrl=daily2020S2&method=lottery&actCode=1425';
     const r = await post(ck, '/act/action.do', body);
     const o = (r.json && r.json.resultObj) || {};
+    let giftName = o.giftName || o.prizeName || o.awardName ||
+      (o.gift && (o.gift.giftName || o.gift.prizeName)) || '';
+    if (!giftName && r.json && String(r.json.resultCode) === '0') {
+      const again = await act(ck, 'init');
+      const won = ((again.json && again.json.resultObj) || {}).giftMonList || [];
+      const fresh = won.filter(g => g && !wonIds.has(g.id));
+      fresh.forEach(g => wonIds.add(g.id));
+      if (fresh.length) giftName = fresh.map(g => g.giftName).filter(Boolean).join('、');
+    }
     log(label + ' lottery status=' + r.status + ' code=' + (r.json && r.json.resultCode) +
-        ' msg=' + (r.json && r.json.resultMsg) + ' gift=' + (o.giftName || o.prizeName || ''));
+        ' msg=' + (r.json && r.json.resultMsg) + ' gift=' + giftName);
     draws++;
     if (r.json && String(r.json.resultCode) === '0') {
-      lines.push('抽奖：' + (o.giftName || o.prizeName || o.msg || '已抽'));
+      lines.push('抽中：' + (giftName || o.msg || (r.json && r.json.resultMsg) || '已抽'));
       avail = Number(o.avail != null ? o.avail : avail - 1);
     } else {
       lines.push('抽奖未成功（' + ((r.json && r.json.resultMsg) || r.status) + '）');

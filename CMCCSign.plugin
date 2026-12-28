@@ -34,7 +34,7 @@ cron {arg10} script-path=https://raw.githubusercontent.com/emby77/whalefall/main
 cron {arg11} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_sign_loon.js?v=2.3.7, timeout=1800, tag=中国移动周日抽奖, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"draw"], enable={arg1}
 cron {arg12} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_sign_loon.js?v=2.3.7, timeout=1800, tag=中国移动周三抢券, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"wedgrab"], enable={arg1}
 
-cron {arg14} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_yn_turn.js?v=1.1.0, timeout=300, tag=天天大转盘抽奖, enable={arg13}
+cron {arg14} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_yn_turn.js?v=1.1.1, timeout=300, tag=天天大转盘抽奖, enable={arg13}
 
 http-request ^https:\/\/wap\.yn\.10086\.cn\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_yn_turn_capture.js?v=1.1.0, requires-body=true, timeout=30, tag=天天大转盘抓参, enable={arg2}
 
