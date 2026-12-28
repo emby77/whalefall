@@ -161,7 +161,7 @@ function pddCaptureRequest(req) {
             st.cookies.PDDAccessToken = hdrToken;
             dirty = true;
         }
-    } else if (!oldToken && web.PDDAccessToken) {
+    } else if (web.PDDAccessToken && web.PDDAccessToken !== oldToken) {
         st.token = web.PDDAccessToken;
         dirty = true;
     }
