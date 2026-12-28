@@ -720,9 +720,14 @@ async function doBehaviorTasks(data, stats) {
 
 async function completeAllTasks(data,stats) {
     await queryTasks(data,stats);
-    for (const t of stats.tasks.values()) { if (classify(t)==='done') continue;
-      const prize=(t.PrizeList||[]).map(p=>JSON.stringify(p).slice(0,80)).join(';');
-      qlog('清单', [t._src.label, t._actID, t.ID, 'Type='+t.Type, 'State='+t.State, 'TypID='+(t.TaskActTypID||''), 'Prog='+(t.Progress??'')+'/'+(t.TargetNum??''), 'Fin='+(t.TaskFinishTime??'')+'/'+(t.TaskMaxTimes??''), taskTitle(t), prize].join(' | ')); }
+    for (const t of stats.tasks.values()) {
+      if ((number(t.Type)===7||number(t.Type)===1610) && number(t.State)===1) {
+        try { const r=await appPost(data,'TaskActDataReport',{module:'music.activeCenter.ActTaskNewSvr',method:'TaskActDataReport',param:{actID:t._actID,taskID:t.ID,actData:1}});
+          qlog('实验', taskTitle(t)+' report ret='+JSON.stringify((r.req_0||{}).data||{}).slice(0,120));
+        } catch(e){ qlog('实验', taskTitle(t)+' err '+errText(e)); }
+      } }
+    await sleepMs(2000); await queryTasks(data,stats);
+    for (const t of stats.tasks.values()) if ([7,1610].includes(number(t.Type))) qlog('实验后', taskTitle(t)+' State='+t.State);
     await doBehaviorTasks(data,stats);
     const priority = t => video(t) ? 2 : number(t.Type) === 600 ? 1 : 0;
     const queue = Array.from(stats.tasks.values()).filter(t => classify(t) === 'ready').sort((a,b) => priority(a)-priority(b));
