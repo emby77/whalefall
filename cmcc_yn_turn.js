@@ -1,26 +1,56 @@
-// 云南移动天天大转盘 自动签到+抽奖 · Loon 版
-// 凭证来自抓参脚本 cmcc_yn_turn_capture.js（store: cmcc_yn_turn_cookie / cmcc_yn_turn_bodies）
+// 云南移动天天大转盘 自动签到+抽奖 · Loon 版（多账号）
+// 凭证来自抓参脚本 cmcc_yn_turn_capture.js（store: cmcc_yn_turn_accounts，按 yn_cid 哈希区分）
 const BASE = 'https://wap.yn.10086.cn';
 const PAGE = BASE + '/act2020/act/1425turn/index?actCode=1425';
-const ck = $persistentStore.read('cmcc_yn_turn_cookie') || '';
 
 function notify(sub, body) { $notification.post('天天大转盘', sub, body || ''); }
 function log(s) { console.log('[天天大转盘] ' + s); }
 
-function sessionVals() {
-  // constId/ipCode 从抓参记录的 lottery 请求体里取（页面会话值，可能过期）
+function ynHash(s) {
+  let h1 = 0x811c9dc5, h2 = 5381;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = ((h2 * 33) ^ c) >>> 0;
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+}
+function ynCookieVal(ck, name) {
+  const parts = String(ck || '').split(';');
+  for (const p of parts) {
+    const i = p.indexOf('=');
+    if (i > 0 && p.slice(0, i).trim() === name) return p.slice(i + 1).trim();
+  }
+  return '';
+}
+function loadAccounts() {
+  let accounts = {};
   try {
-    const bodies = JSON.parse($persistentStore.read('cmcc_yn_turn_bodies') || '[]');
-    for (let i = bodies.length - 1; i >= 0; i--) {
-      const b = String(bodies[i]);
-      const c = b.match(/constId=([^&"]+)/), p = b.match(/ipCode=([^&"]+)/);
-      if (c && p) return { constId: decodeURIComponent(c[1]), ipCode: decodeURIComponent(p[1]) };
-    }
+    const o = JSON.parse($persistentStore.read('cmcc_yn_turn_accounts') || '{}');
+    if (o && typeof o === 'object') accounts = o;
   } catch (e) {}
-  return { constId: '', ipCode: '' };
+  if (!Object.keys(accounts).length) {
+    // 兼容旧单账号迁移
+    const old = $persistentStore.read('cmcc_yn_turn_cookie') || '';
+    if (old) {
+      const id = ynCookieVal(old, 'yn_cid') || ynCookieVal(old, 'gdp_user_id');
+      const key = id ? ynHash(id) : 'legacy';
+      let constId = '', ipCode = '';
+      try {
+        const bodies = JSON.parse($persistentStore.read('cmcc_yn_turn_bodies') || '[]');
+        for (let i = bodies.length - 1; i >= 0; i--) {
+          const c = String(bodies[i]).match(/constId=([^&"]+)/), p = String(bodies[i]).match(/ipCode=([^&"]+)/);
+          if (c && p) { constId = decodeURIComponent(c[1]); ipCode = decodeURIComponent(p[1]); break; }
+        }
+      } catch (e) {}
+      accounts[key] = { cookie: old, constId: constId, ipCode: ipCode, updatedAt: Date.now() };
+      $persistentStore.write(JSON.stringify(accounts), 'cmcc_yn_turn_accounts');
+    }
+  }
+  return accounts;
 }
 
-function post(path, body) {
+function post(ck, path, body) {
   return new Promise(resolve => {
     $httpClient.post({
       url: BASE + path,
@@ -38,71 +68,83 @@ function post(path, body) {
     });
   });
 }
-const act = (method, extra) =>
-  post('/act/action.do', 'reqUrl=daily2020S2&method=' + method + '&actCode=1425' + (extra || ''));
+const act = (ck, method, extra) =>
+  post(ck, '/act/action.do', 'reqUrl=daily2020S2&method=' + method + '&actCode=1425' + (extra || ''));
 
-async function riskToken() {
-  const r = await post('/act/risk/generate.do', '');
+async function riskToken(ck) {
+  const r = await post(ck, '/act/risk/generate.do', '');
   return (r.json && r.json.resultObj) || '';
 }
 
-(async () => {
+async function runAccount(label, acc) {
+  const ck = acc.cookie || '';
   const lines = [];
-  try {
-    if (!ck) { notify('未抓参', '请打开天天大转盘页面一次抓参'); $done({}); return; }
-    const sv = sessionVals();
+  if (!ck) { notify(label + ' 未抓参', '请打开天天大转盘页面一次抓参'); return; }
+  const sv = { constId: acc.constId || '', ipCode: acc.ipCode || '' };
 
-    // 签到状态
-    const sd = await act('showSignedDays');
-    const sdo = (sd.json && sd.json.resultObj) || {};
-    const today = String(new Date(Date.now() + 28800000).getUTCDate());
-    const signed = Array.isArray(sdo.days) && sdo.days.map(String).includes(today);
-    log('签到状态 signTimes=' + sdo.signTimes + ' days=' + JSON.stringify(sdo.days) + ' todaySigned=' + signed);
-    if (!signed) {
-      const rt = await riskToken();
-      const si = await act('signIn',
-        '&constId=' + encodeURIComponent(sv.constId) +
-        '&riskToken=' + encodeURIComponent(rt) +
-        '&ipCode=' + encodeURIComponent(sv.ipCode));
-      log('signIn status=' + si.status + ' code=' + (si.json && si.json.resultCode) + ' msg=' + (si.json && si.json.resultMsg));
-      lines.push(si.json && String(si.json.resultCode) === '0' ? '签到成功' : '签到未成功（' + ((si.json && si.json.resultMsg) || si.status) + '）');
+  const sd = await act(ck, 'showSignedDays');
+  const sdo = (sd.json && sd.json.resultObj) || {};
+  const today = String(new Date(Date.now() + 28800000).getUTCDate());
+  const signed = Array.isArray(sdo.days) && sdo.days.map(String).includes(today);
+  log(label + ' 签到状态 signTimes=' + sdo.signTimes + ' todaySigned=' + signed);
+  if (!signed) {
+    const rt = await riskToken(ck);
+    const si = await act(ck, 'signIn',
+      '&constId=' + encodeURIComponent(sv.constId) +
+      '&riskToken=' + encodeURIComponent(rt) +
+      '&ipCode=' + encodeURIComponent(sv.ipCode));
+    log(label + ' signIn status=' + si.status + ' code=' + (si.json && si.json.resultCode) + ' msg=' + (si.json && si.json.resultMsg));
+    lines.push(si.json && String(si.json.resultCode) === '0' ? '签到成功' : '签到未成功（' + ((si.json && si.json.resultMsg) || si.status) + '）');
+  } else {
+    lines.push('今日已签到（累计' + (sdo.signTimes || '?') + '天）');
+  }
+
+  const init = await act(ck, 'init');
+  const user = (init.json && init.json.resultObj && init.json.resultObj.user) || {};
+  let avail = Number(user.availChance || 0);
+  log(label + ' availChance=' + avail + ' used=' + user.usedChance + ' total=' + user.totalChance);
+  if (!init.json || String(init.json.resultCode) !== '0') {
+    notify(label + ' 查询失败', '凭证可能失效，请在该号打开天天大转盘页面重新抓参');
+    return;
+  }
+  if (avail <= 0) lines.push('今日抽奖次数已用完');
+  let draws = 0;
+  while (avail > 0 && draws < 5) {
+    const rt = await riskToken(ck);
+    const body = 'inviter=&channel=&means=&constId=' + encodeURIComponent(sv.constId) +
+      '&riskToken=' + encodeURIComponent(rt) +
+      '&ipCode=' + encodeURIComponent(sv.ipCode) +
+      '&reqUrl=daily2020S2&method=lottery&actCode=1425';
+    const r = await post(ck, '/act/action.do', body);
+    const o = (r.json && r.json.resultObj) || {};
+    log(label + ' lottery status=' + r.status + ' code=' + (r.json && r.json.resultCode) +
+        ' msg=' + (r.json && r.json.resultMsg) + ' gift=' + (o.giftName || o.prizeName || ''));
+    draws++;
+    if (r.json && String(r.json.resultCode) === '0') {
+      lines.push('抽奖：' + (o.giftName || o.prizeName || o.msg || '已抽'));
+      avail = Number(o.avail != null ? o.avail : avail - 1);
     } else {
-      lines.push('今日已签到（累计' + (sdo.signTimes || '?') + '天）');
+      lines.push('抽奖未成功（' + ((r.json && r.json.resultMsg) || r.status) + '）');
+      break;
     }
+  }
+  notify(label + ' ' + (lines[0] || '运行完成'), lines.slice(1).join('\n'));
+}
 
-    // 抽奖次数
-    const init = await act('init');
-    const user = (init.json && init.json.resultObj && init.json.resultObj.user) || {};
-    let avail = Number(user.availChance || 0);
-    log('availChance=' + avail + ' used=' + user.usedChance + ' total=' + user.totalChance);
-    if (!init.json || String(init.json.resultCode) !== '0') {
-      notify('查询失败', '凭证可能失效，请打开天天大转盘页面重新抓参');
-      $done({}); return;
-    }
-    if (avail <= 0) {
-      lines.push('今日抽奖次数已用完');
-    }
-    let draws = 0;
-    while (avail > 0 && draws < 5) {
-      const rt = await riskToken();
-      const body = 'inviter=&channel=&means=&constId=' + encodeURIComponent(sv.constId) +
-        '&riskToken=' + encodeURIComponent(rt) +
-        '&ipCode=' + encodeURIComponent(sv.ipCode) +
-        '&reqUrl=daily2020S2&method=lottery&actCode=1425';
-      const r = await post('/act/action.do', body);
-      const o = (r.json && r.json.resultObj) || {};
-      log('lottery status=' + r.status + ' code=' + (r.json && r.json.resultCode) +
-          ' msg=' + (r.json && r.json.resultMsg) + ' gift=' + (o.giftName || o.prizeName || ''));
-      draws++;
-      if (r.json && String(r.json.resultCode) === '0') {
-        lines.push('抽奖：' + (o.giftName || o.prizeName || o.msg || '已抽'));
-        avail = Number(o.avail != null ? o.avail : avail - 1);
-      } else {
-        lines.push('抽奖未成功（' + ((r.json && r.json.resultMsg) || r.status) + '）');
-        break;
+(async () => {
+  try {
+    const accounts = loadAccounts();
+    const keys = Object.keys(accounts);
+    if (!keys.length) { notify('未抓参', '请打开天天大转盘页面一次抓参'); $done({}); return; }
+    log('共 ' + keys.length + ' 个号');
+    for (let i = 0; i < keys.length; i++) {
+      try {
+        await runAccount('账号' + (i + 1), accounts[keys[i]]);
+      } catch (e) {
+        log('账号' + (i + 1) + ' 异常 ' + e);
+        notify('账号' + (i + 1) + ' 运行异常', String(e));
       }
     }
-    notify(lines[0] || '运行完成', lines.slice(1).join('\n'));
   } catch (e) {
     log('异常 ' + e);
     notify('运行异常', String(e));
