@@ -1020,6 +1020,65 @@ async function runWed(st) {
     return lines;
 }
 
+async function runWedGrab(st) {
+    // 周三08:00抢券（上游 cmcc_wed.py --seckill）：POST drawPrize，
+    // 未开场160001、无库存160002、成功code=0且data.actPrizes带券。
+    // queryDrawPrizeInfo带currentTime校准服务器时钟；_pub/rec_login下发场次/奖品。
+    // 定时默认周三07:59启动，脚本内等到服务器08:00前0.3秒开火；非周三只查询不抢。
+    var sess = await wedEstablish(st, WED_ACT_URL);
+    async function api(path, body) {
+        return await wedApi(st, sess, "POST", API_WED + "/" + path, body || {});
+    }
+    var lines = [];
+    var info = await api("queryDrawPrizeInfo");
+    var d = info.data || {};
+    var serverMs = parseInt(d.currentTime, 10) || Date.now();
+    var skew = serverMs - Date.now();
+    var bj = new Date(serverMs + 8 * 3600 * 1000);
+    var weekday = bj.getUTCDay(); // 3=周三（北京时间）
+    var hh = bj.getUTCHours(), mm = bj.getUTCMinutes();
+    lines.push("周三抢券:服务器时间周" + "日一二三四五六".charAt(weekday) + " " + cmccPad(hh) + ":" + cmccPad(mm) + (d.rdStatus !== undefined ? ",rdStatus=" + d.rdStatus : ""));
+    try {
+        var rec = await wedApi(st, sess, "GET", API_WED + "/_pub/rec_login");
+        var rd = rec.data || {};
+        var nfos = rd.Seckillnfos || [];
+        if (nfos.length) lines.push("抢券奖品:" + nfos.map(function (p) { return (p.name || "") + (p.subTitle ? "(" + p.subTitle + ")" : ""); }).join("；"));
+        if (rd.seckillTime) lines.push("场次:" + rd.seckillTime.join(",") + "点");
+    } catch (e) {}
+    if (weekday !== 3) {
+        lines.push("未到窗口(周三08:00开抢),本次只查询不抢");
+        return lines;
+    }
+    var targetBj = Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate(), 8, 0, 0) - 8 * 3600 * 1000;
+    var waitMs = targetBj - 300 - (Date.now() + skew);
+    if (waitMs > 180000) {
+        lines.push("未到窗口(距08:00还有" + Math.round(waitMs / 60000) + "分钟),本次不抢");
+        return lines;
+    }
+    if (waitMs > 0) {
+        lines.push("等待开抢(" + Math.round(waitMs / 1000) + "秒)");
+        await cmccSleep(waitMs);
+    }
+    var last = "", fired = 0;
+    for (var i = 1; i <= 15; i++) {
+        fired = i;
+        var r = await api("drawPrize");
+        var code = String(r.code), msg = r.msg || "";
+        cmccLog("周三抢券第" + i + "发:" + code + " " + msg);
+        if (code === "0") {
+            var prizes = (r.data || {}).actPrizes || [];
+            lines.push("抢券成功" + (prizes.length ? ":" + prizes.map(function (p) { return (p.prizeName || p.shortName || "") + (p.subTitle ? "(" + p.subTitle + ")" : ""); }).join("；") : ""));
+            break;
+        }
+        last = code + " " + msg;
+        if (code === "160002") { lines.push("抢券停止:无库存(" + last + ")"); break; }
+        if (i < 15) await cmccSleep(400);
+    }
+    if (fired === 15 && last) lines.push("抢券15发未中,最后响应:" + last);
+    lines.push("共尝试" + fired + "发");
+    return lines;
+}
+
 var GAME_ACTS = [
     { name: "周六游戏中心", entry: CMCC_BASE + "/qwhdhub/diy-client/1126086939?A_C_CODE=pXMkQhEmZ7&channelId=P00000119581",
       signDo: ["POST", "/qwhdhub/api/diySaturdayGame/clockIn"], signQuery: ["POST", "/qwhdhub/api/diySaturdayGame/getClockInStatus"],
@@ -2192,6 +2251,13 @@ async function cmccRunOne(opts) {
     var st = cmccLoad();
     cmccEnsureBase(st);
     var sections = [];
+    if (opts.wedgrabOnly) {
+        try { sections.push((await runWedGrab(cmccLoad())).join("，")); }
+        catch (e) { sections.push("周三抢券失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "周三抢券完成", sections.slice(1).join("\n"));
+        return;
+    }
     if (!opts.drawOnly) { try { sections.push((await cmccTaskOne()).join("，")); }
     catch (e) { sections.push("签到失败：" + cmccError(e)); } }
     if (opts.wed) {
@@ -2259,6 +2325,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.seed = __on(__a.arg8, true);
         __opts.seckill = __on(__a.arg9, false);
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true }; }
+        if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'sign') { __opts.games = false; }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
@@ -2266,6 +2333,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
         else if (__mode === "games") __opts = { wed: false, games: true };
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true };
+        else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
     }
     cmccTask(__opts).catch(function (err) {
         cmccLog("任务失败：" + cmccError(err));
