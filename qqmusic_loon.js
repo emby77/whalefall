@@ -1,6 +1,6 @@
 // QQ音乐 签到与金币领奖 · Loon 版
 // 基于 ZenmoFeiShi/Qx 的 qqmusic.js v2.0.1 适配（原作者 TG@ZenMoFiShi，仓库无 LICENSE，仅供个人学习自用）
-// 用法：导入插件后进入 QQ 音乐金币签到页一次抓参；之后每 5 分钟自动签到、做收藏/关注行为任务、领奖、抽奖
+// 用法：导入插件后进入 QQ 音乐金币签到页一次抓参；之后每 5 分钟自动签到、做收藏/关注行为任务、吃饭/睡觉打卡、音响力升级上报、领奖、抽奖
 // ===== Loon 兼容层 =====
 const $prefs = {
   valueForKey: function (k) { const v = $persistentStore.read(k); return v === undefined ? null : v; },
@@ -22,7 +22,7 @@ const $task = {
   }
 };
 // ===== 原脚本逻辑 =====
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const INTERVAL = 2000;
 const WINDOW_MS = 150000;
 const LOCK = 'qqmusic_loon_lock';
@@ -398,9 +398,16 @@ function video(t) {
     } catch (_) { return false; }
 }
 function tier(t) { return /^积分中心看视频广告得金币任务/.test(t.Name || ''); }
+function isSleepTask(t) {
+    // 睡觉主任务（午睡/晚睡）只能走 EndSleep/GetSleepPrize，进通用 AwardTaskPrize 会报 100026 参数校验失败
+    if (/^(午睡|晚睡|午觉|晚觉)$/.test(String(t.Name || '').trim())) return true;
+    return String(t._actID || '') === 'GHs5y' && number(t.Type) === 1610 && /睡|觉/.test(t.Name || '') && !/气泡|宝箱/.test(t.Name || '');
+}
 function classify(t) {
     if (excludedTask(t)) return 'excluded';
     const s = number(t.State);
+    if (isSleepTask(t)) return s === 3 ? 'done' : 'sleep';
+    if (String(t.TaskActTypID || '') === 'emptyTask') return 'entry'; // 入口占位（抽奖/吃饭/睡觉/集卡/红包雨），无单独奖，不进领奖队列
     if (s === 2) return 'ready';
     if (s === 3 || (number(t.TaskMaxTimes) > 0 && number(t.TaskFinishTime) >= number(t.TaskMaxTimes))) return 'done';
     if (s !== 1) return 'inactive';
@@ -721,7 +728,7 @@ async function doBehaviorTasks(data, stats) {
 // ===== 吃饭/睡觉打卡（参考 ShuiLiZe/QingLong meal_checkin/sleep_checkin）=====
 async function doMealSleep(data, stats) {
     for (const t of Array.from(stats.tasks.values())) {
-        if (number(t.Type) === 1610 && number(t.State) === 1) {
+        if (number(t.Type) === 1610 && number(t.State) === 1 && !isSleepTask(t)) {
             try {
                 const r = await appPost(data, 'TaskActDataReport', {module:'music.activeCenter.ActTaskNewSvr', method:'TaskActDataReport', param:{actID:t._actID, taskID:t.ID, actData:1}});
                 const d = (r.req_0 || {}).data || {};
@@ -731,33 +738,83 @@ async function doMealSleep(data, stats) {
         }
     }
     if (stats.mealDone) { await sleepMs(1500); await queryTasks(data, stats); }
+    // 音响力升级金币奖励：通用 TaskActDataReport 上报即可（2026-12-28 实测 State 1->3 直接到账）
+    for (const t of Array.from(stats.tasks.values())) {
+        if (number(t.State) === 1 && (String(t.TaskActTypID || '') === 'ZGhsG2' || t.Name === '升级金币奖励')) {
+            try {
+                const r = await appPost(data, 'TaskActDataReport', {module:'music.activeCenter.ActTaskNewSvr', method:'TaskActDataReport', param:{actID:t._actID, taskID:t.ID, actData:1}});
+                const d = (r.req_0 || {}).data || {};
+                if (number(d.retCode) === 0) {
+                    await sleepMs(1500);
+                    try { await scan(data, t._src, stats); } catch (_) {}
+                    const after = stats.tasks.get(taskKey(t));
+                    if (after && number(after.State) === 3) { stats.upgradeDone++; qlog('音响力', '升级金币奖励已上报到账'); }
+                    else if (after && number(after.State) === 2) { stats.upgradeDone++; qlog('音响力', '升级金币奖励已上报，待通用领奖'); }
+                    else qlog('音响力', '升级上报已提交，状态待下轮核对');
+                } else qlog('音响力', '升级上报未确认 ret=' + d.retCode);
+            } catch (e) { if (e.kind === 'stop' || e.kind === 'later') throw e; qlog('音响力', '升级上报失败：' + errText(e)); }
+        }
+    }
     try {
         const node = await appNode(data, 'SleepMainPage', 'music.actCenter.CoinsActiveSvr', {PageID:''}, {ct:1, cv:200605});
         const d = node.data || {};
         const status = String(d.sStatus);
         if (!d.ActID || status === 'undefined') { qlog('睡觉', '无睡觉活动状态'); return; }
-        if (['2','6','9','10'].includes(status)) { qlog('睡觉', '已有打卡/等待时段 status=' + status); return; }
-        if (!['1','3','4','5','7','8'].includes(status)) { qlog('睡觉', '未知状态 status=' + status); return; }
-        const noon = ['1','3','4'].includes(status);
-        const label = noon ? '午觉' : '晚觉';
+        const sleepTask = d.sleepTask || {};
+        const extra = d.Extra || {};
+        // 北京时间小时（Loon 在国内时区，但按 UTC+8 算更稳）
+        const hour = new Date(Date.now() + 28800000).getUTCHours();
+        if (['9','10'].includes(status)) { qlog('睡觉', '等待睡觉时段 status=' + status + '（午睡12-14点、晚睡21点后）'); return; }
+        if (!['1','2','3','4','5','6','7','8'].includes(status)) { qlog('睡觉', '未知状态 status=' + status); return; }
+        const noon = ['1','2','3','4'].includes(status);
+        const label = noon ? '午睡' : '晚睡';
         const param = {type: noon ? 1 : 2};
         const start = ['1','5'].includes(status);
         const wakeDone = noon ? '4' : '8';
         if (start) {
-            await appNode(data, 'DoSleep', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
+            const r = await appNode(data, 'DoSleep', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
+            const rd = r.data || {};
+            if (number(rd.RetCode) !== 0 && number(rd.retCode) !== 0) { qlog('睡觉', label + '打卡未确认 RetCode=' + (rd.RetCode !== undefined ? rd.RetCode : rd.retCode)); return; }
             stats.sleepDone++; qlog('睡觉', label + '已打卡，等待起床时段');
             return;
         }
+        if (['2','6'].includes(status)) {
+            // 已打卡等待起床：sleepTask.State=2 只是进度达成，未到起床时段不能领（通用领奖报100026）
+            // 午睡起床时段 14:00 后；晚睡跨零点后（0-6点）视为起床时段。未到只等待不报错。
+            const wakeTime = noon ? hour >= 14 : hour < 6;
+            if (!wakeTime) { qlog('睡觉', label + '已打卡，等待起床时段 status=' + status + ' sleepTask.State=' + sleepTask.State); return; }
+            qlog('睡觉', label + '已到起床时段 status=' + status + '，提交起床打卡');
+        }
+        if (status === wakeDone && number(sleepTask.State) !== 2) { qlog('睡觉', label + '已完成，暂无待领奖励'); return; }
         if (status !== wakeDone) {
-            await appNode(data, 'EndSleep', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
+            const end = await appNode(data, 'EndSleep', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
+            const ed = end.data || {};
+            const ecode = ed.RetCode !== undefined ? ed.RetCode : ed.retCode;
+            if (number(ecode) !== 0) { qlog('睡觉', label + '起床打卡未确认 RetCode=' + ecode + '，等待下轮'); return; }
             qlog('睡觉', label + '起床打卡已提交');
+            await sleepMs(1200);
         }
         const prize = await appNode(data, 'GetSleepPrize', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
         const pd = prize.data || {};
-        const coins = number(pd.awardValue) || number(pd.RewardGold) || number(pd.coinNum) || 0;
-        stats.sleepDone++;
-        qlog('睡觉', label + '基础奖励已领' + (coins > 0 ? ' +' + coins + ' 金币' : '（接口未返回金额）'));
-        if (coins > 0) stats.coins += coins;
+        const pcode = pd.RetCode !== undefined ? pd.RetCode : pd.retCode;
+        if (number(pcode) !== 0) { qlog('睡觉', label + '领奖未确认 RetCode=' + pcode + '，等待下轮核对'); return; }
+        let coins = number(pd.awardValue) || number(pd.RewardGold) || number(pd.coinNum) || number(pd.rewardCoins) || 0;
+        if (!coins && pd.reply && typeof pd.reply === 'object') coins = number(pd.reply.awardValue) || number(pd.reply.RewardGold) || number(pd.reply.coinNum) || 0;
+        // 复查 sleepTask 是否已领
+        let confirmed = coins > 0;
+        try {
+            const again = await appNode(data, 'SleepMainPage', 'music.actCenter.CoinsActiveSvr', {PageID:''}, {ct:1, cv:200605});
+            const ad = again.data || {};
+            if (ad.sleepTask && number(ad.sleepTask.State) === 3) confirmed = true;
+            qlog('睡觉', '领奖后复查 status=' + ad.sStatus + ' sleepTask.State=' + (ad.sleepTask && ad.sleepTask.State));
+        } catch (_) {}
+        if (confirmed) {
+            stats.sleepDone++;
+            if (coins > 0) stats.coins += coins;
+            qlog('睡觉', label + '基础奖励已领' + (coins > 0 ? ' +' + coins + ' 金币' : '（接口未返回金额，最高 ' + (extra.Coins || '?') + '）'));
+        } else {
+            qlog('睡觉', label + '领奖已提交，未确认到账，下轮核对');
+        }
     } catch (e) {
         if (e.kind === 'stop' || e.kind === 'later') throw e;
         qlog('睡觉', '未完成：' + errText(e));
@@ -845,7 +902,7 @@ async function coinBalance(data) {
 }
 
 function summarize(stats) {
-    const counts = {ready:0,pending:0,inactive:0,done:0,video:0,timer:0,excluded:0,tier:0};
+    const counts = {ready:0,pending:0,inactive:0,done:0,video:0,timer:0,excluded:0,tier:0,sleep:0,entry:0};
     const tiers = new Map();
     for (const [k,t] of stats.tasks) {
         const kind = stats.paid.has(k) ? 'done' : classify(t);
@@ -861,7 +918,7 @@ function summarize(stats) {
         counts[kind]++;
     }
     const parts = ['任务领奖 ' + stats.paid.size + ' 次，回执 +' + stats.coins + ' 金币'];
-    if (stats.mealDone || stats.sleepDone) parts.push('吃饭打卡 ' + stats.mealDone + ' · 睡觉打卡 ' + stats.sleepDone);
+    if (stats.mealDone || stats.sleepDone || stats.upgradeDone) parts.push('吃饭打卡 ' + stats.mealDone + ' · 睡觉打卡 ' + stats.sleepDone + (stats.upgradeDone ? ' · 音响力升级 ' + stats.upgradeDone : ''));
     if (stats.behaviorDone || stats.behaviorFail) parts.push('行为任务完成 ' + stats.behaviorDone + ' 项' + (stats.behaviorFail ? '，未完成 ' + stats.behaviorFail + ' 项' : ''));
     if (stats.noAmount) parts.push('其中 ' + stats.noAmount + ' 次未提供金额');
     if (stats.balance !== null) parts.push('余额 ' + stats.balance);
@@ -882,7 +939,7 @@ function summarize(stats) {
     if (stats.later) parts.push(stats.later);
     if (stats.issues.length) parts.push('异常 ' + stats.issues.length + ' 项：' + stats.issues.slice(0,3).join('；'));
     qlog('汇总',parts.join(' ｜ '));
-    if (stats.first || stats.paid.size || stats.behaviorDone || stats.mealDone || stats.sleepDone || stats.draws || stats.daily.length || stats.issues.length || stats.unknown.size || stats.reconciled || stats.later) {
+    if (stats.first || stats.paid.size || stats.behaviorDone || stats.mealDone || stats.sleepDone || stats.upgradeDone || stats.draws || stats.daily.length || stats.issues.length || stats.unknown.size || stats.reconciled || stats.later) {
         $notify('QQ音乐 · ' + VERSION, parts[0], parts.slice(1).join('\n'));
     }
 }
@@ -904,7 +961,7 @@ async function run() {
     if (since >= 0 && since < 240000) { qlog('跳过','上一轮还在运行'); return; }
     lease = String(started);
     if ($prefs.setValueForKey(lease,LOCK) === false) throw problem('无法保存运行锁');
-    const stats = {first:!today(data.last_daily),daily:[],tasks:new Map(),tried:new Set(),paid:new Set(),unknown:new Set(),coins:0,noAmount:0,draws:0,gifts:[],issues:[],reconciled:0,balance:null,later:'',behaviorDone:0,behaviorFail:0,mealDone:0,sleepDone:0};
+    const stats = {first:!today(data.last_daily),daily:[],tasks:new Map(),tried:new Set(),paid:new Set(),unknown:new Set(),coins:0,noAmount:0,draws:0,gifts:[],issues:[],reconciled:0,balance:null,later:'',behaviorDone:0,behaviorFail:0,mealDone:0,sleepDone:0,upgradeDone:0};
     try {
         qlog('运行','v' + VERSION + ' · 行为任务+领取可领任务 · 间隔 2 秒');
         await pause('本轮启动');
