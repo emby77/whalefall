@@ -1,4 +1,4 @@
-// 拼多多净化底栏与弹窗 · Loon 版
+// 拼多多净化底栏 · Loon 版 v1.1.0（2026-12-28 商品售罄后只留底栏，弹窗/推荐净化已移除）
 // 基于 ZenmoFeiShi/Qx 的 Pinduoduo.js 适配（原作者 怎么肥事，仓库无 LICENSE，仅供个人学习自用）
 const url = $request.url;
 let body = $response.body;
@@ -73,20 +73,11 @@ try {
       if (!kept.length || kept.length === arr.length) return null;
       return JSON.stringify(kept);
     });
-  } else if (/\/hungary\/(window\/)?global\//.test(url)) {
-    const f = scanFields(body, 1, ["list"]);
-    out = splice(body, f, (k, raw) => {
-      const arr = JSON.parse(raw);
-      return Array.isArray(arr) && arr.length ? "[]" : null;
-    });
-  } else if (/\/api\/growth\/nagato\/app\/index\/gather/.test(url)) {
-    const f = scanFields(body, 1, ["newer_index_banner", "push_banner"]);
-    out = splice(body, f, (k, raw) => {
-      const o = JSON.parse(raw);
-      return o && typeof o === "object" && o.valid_data !== false ? '{"valid_data":false}' : null;
-    });
   }
-  if (out !== null) body = out;
+  if (out !== null && out.length > 2) {
+    JSON.parse(out);
+    body = out;
+  }
 } catch (e) {}
 
 $done({ body });
