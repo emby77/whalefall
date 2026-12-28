@@ -9,6 +9,12 @@ if (req) {
     try { paths = JSON.parse($persistentStore.read('cmcc_yn_turn_paths') || '[]'); } catch (e) {}
     const entry = (req.method || 'GET') + ' ' + u.split('?')[0].replace('https://wap.yn.10086.cn', '');
     if (!paths.includes(entry)) { paths.push(entry); $persistentStore.write(JSON.stringify(paths.slice(-50)), 'cmcc_yn_turn_paths'); }
+    if (/action\.do|actionDispatcher|actCheck/.test(u) && req.body) {
+      let bodies = [];
+      try { bodies = JSON.parse($persistentStore.read('cmcc_yn_turn_bodies') || '[]'); } catch (e) {}
+      const b = entry + ' body=' + String(req.body).slice(0, 500);
+      if (!bodies.includes(b)) { bodies.push(b); $persistentStore.write(JSON.stringify(bodies.slice(-20)), 'cmcc_yn_turn_bodies'); }
+    }
     console.log('[YN] ' + entry);
   }
 } else {
