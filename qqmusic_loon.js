@@ -22,7 +22,7 @@ const $task = {
   }
 };
 // ===== 原脚本逻辑 =====
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 const INTERVAL = 2000;
 const WINDOW_MS = 150000;
 const LOCK = 'qqmusic_loon_lock';
@@ -769,8 +769,15 @@ async function doMealSleep(data, stats) {
         const noon = ['1','2','3','4'].includes(status);
         const label = noon ? '午睡' : '晚睡';
         const param = {type: noon ? 1 : 2};
-        const start = ['1','5'].includes(status);
+        // 状态机（2026-12-30 实测修正）：1/5=未到时段，2/6=可睡（按钮「我要睡了」），3/7=可起床，4/8=完成
+        // 旧版把 6 当等起床，晚睡从未 DoSleep，跨零点 EndSleep 报 100027
+        if (['1','5'].includes(status)) { qlog('睡觉', label + '未到睡觉时段 status=' + status); return; }
+        const inSleepWindow = noon ? (hour >= 12 && hour < 14) : (hour >= 21);
+        const start = ['2','6'].includes(status) && number(sleepTask.State) !== 2 && inSleepWindow;
         const wakeDone = noon ? '4' : '8';
+        if (['2','6'].includes(status) && number(sleepTask.State) !== 2 && !inSleepWindow) {
+            qlog('睡觉', label + '已过睡觉窗口 status=' + status + '，本轮不打卡'); return;
+        }
         if (start) {
             const r = await appNode(data, 'DoSleep', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
             const rd = r.data || {};
@@ -786,6 +793,7 @@ async function doMealSleep(data, stats) {
             qlog('睡觉', label + '已到起床时段 status=' + status + '，提交起床打卡');
         }
         if (status === wakeDone && number(sleepTask.State) !== 2) { qlog('睡觉', label + '已完成，暂无待领奖励'); return; }
+        if (!sleepTask.ID && number(sleepTask.State) !== 2) { qlog('睡觉', label + '无已打卡任务 status=' + status + '，不提交起床'); return; }
         if (status !== wakeDone) {
             const end = await appNode(data, 'EndSleep', 'music.actCenter.CoinsActiveSvr', param, {ct:1, cv:200605});
             const ed = end.data || {};
