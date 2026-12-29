@@ -218,6 +218,7 @@ function cmMd5(str) {
 
 const CMCC_STORE = "cmcc_sign_loon_v2_multi";
 var CMCC_CUR = null; // current account key (phone or _pending)
+var CMCC_NO_SAVE = false; // 并行抢券期间禁止写 store，防多号并发 cmccSave 串号/互相覆盖
 const CMCC_BASE = "https://wx.10086.cn";
 const CMCC_ACTIVITY = "1021122301";
 const CMCC_CHANNEL = "P00000132551";
@@ -253,6 +254,11 @@ function cmccStatePhone(st) {
     }
     if (st.phone) return String(st.phone);
     return "";
+}
+
+function cmccNotifyFor(mask, subtitle, body) {
+    var sub = (mask ? mask + " · " : "") + (subtitle || "");
+    try { $notify("中国移动签到", sub, body || ""); } catch (e) {}
 }
 
 function cmccNotify(subtitle, body) {
@@ -360,6 +366,7 @@ function cmccLoad() {
     return all._pending || {};
 }
 function cmccSave(state) {
+    if (CMCC_NO_SAVE) return;
     var all = cmccAll();
     var phone = cmccStatePhone(state);
     var key = phone || CMCC_CUR || "_pending";
@@ -1020,11 +1027,13 @@ async function runWed(st) {
     return lines;
 }
 
-async function runWedGrab(st) {
+async function wedGrabPrepare(st) {
     // 周三08:00抢券（上游 cmcc_wed.py --seckill）：POST drawPrize，
     // 未开场160001、无库存160002、成功code=0且data.actPrizes带券。
     // queryDrawPrizeInfo带currentTime校准服务器时钟；_pub/rec_login下发场次/奖品。
-    // 定时默认周三07:59启动，脚本内等到服务器08:00前0.3秒开火；非周三只查询不抢。
+    // 并行版：先逐号建好独立会话（$task.fetch shim 已 auto-cookie:false，
+    // Cookie 显式按号传），再统一等到服务器08:00前0.3秒同时开火，
+    // 避免串行时后号晚几十秒。非周三/距窗口>3分钟只查询不抢。
     var sess = await wedEstablish(st, WED_ACT_URL);
     async function api(path, body) {
         return await wedApi(st, sess, "POST", API_WED + "/" + path, body || {});
@@ -1045,38 +1054,83 @@ async function runWedGrab(st) {
         if (nfos.length) lines.push("抢券奖品:" + nfos.map(function (p) { return (p.name || "") + (p.subTitle ? "(" + p.subTitle + ")" : ""); }).join("；"));
         if (rd.seckillTime) lines.push("场次:" + rd.seckillTime.join(",") + "点");
     } catch (e) {}
+    var prep = { st: st, sess: sess, api: api, lines: lines, skew: skew, weekday: weekday, ready: false, targetBj: 0 };
     if (weekday !== 3) {
         lines.push("未到窗口(周三08:00开抢),本次只查询不抢");
-        return lines;
+        return prep;
     }
-    var targetBj = Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate(), 8, 0, 0) - 8 * 3600 * 1000;
-    var waitMs = targetBj - 300 - (Date.now() + skew);
+    prep.targetBj = Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate(), 8, 0, 0) - 8 * 3600 * 1000;
+    var waitMs = prep.targetBj - 300 - (Date.now() + skew);
     if (waitMs > 180000) {
         lines.push("未到窗口(距08:00还有" + Math.round(waitMs / 60000) + "分钟),本次不抢");
-        return lines;
+        return prep;
     }
+    prep.ready = true;
+    return prep;
+}
+
+async function wedGrabFire(prep) {
+    var lines = prep.lines;
+    if (!prep.ready) return lines;
+    var waitMs = prep.targetBj - 300 - (Date.now() + prep.skew);
     if (waitMs > 0) {
         lines.push("等待开抢(" + Math.round(waitMs / 1000) + "秒)");
         await cmccSleep(waitMs);
     }
-    var last = "", fired = 0;
+    var last = "", fired = 0, done = false;
     for (var i = 1; i <= 15; i++) {
         fired = i;
-        var r = await api("drawPrize");
+        var r = await prep.api("drawPrize");
         var code = String(r.code), msg = r.msg || "";
         cmccLog("周三抢券第" + i + "发:" + code + " " + msg);
         if (code === "0") {
             var prizes = (r.data || {}).actPrizes || [];
             lines.push("抢券成功" + (prizes.length ? ":" + prizes.map(function (p) { return (p.prizeName || p.shortName || "") + (p.subTitle ? "(" + p.subTitle + ")" : ""); }).join("；") : ""));
+            done = true;
             break;
         }
         last = code + " " + msg;
-        if (code === "160002") { lines.push("抢券停止:无库存(" + last + ")"); break; }
+        if (code === "160002") { lines.push("抢券停止:无库存(" + last + ")"); done = true; break; }
         if (i < 15) await cmccSleep(400);
     }
-    if (fired === 15 && last) lines.push("抢券15发未中,最后响应:" + last);
+    if (!done && fired === 15 && last) lines.push("抢券15发未中,最后响应:" + last);
     lines.push("共尝试" + fired + "发");
     return lines;
+}
+
+async function runWedGrab(st) {
+    return await wedGrabFire(await wedGrabPrepare(st));
+}
+
+async function runWedGrabAll(keys) {
+    // 全部账号先并行建会话，再 Promise.all 同时开火；每号一条通知。
+    // 并行期间禁止 cmccSave（jwt 刷新不落盘，下次签到运行会再刷），防串号。
+    CMCC_NO_SAVE = true;
+    try {
+        var all = cmccAll();
+        var preps = await Promise.all(keys.map(async function (key) {
+            var mask = cmccMaskPhone(key);
+            try {
+                var st = all[key] || {};
+                cmccEnsureBase(st);
+                var prep = await wedGrabPrepare(st);
+                prep.mask = mask;
+                return prep;
+            } catch (e) {
+                return { mask: mask, ready: false, lines: ["周三抢券失败：" + cmccError(e)] };
+            }
+        }));
+        var results = await Promise.all(preps.map(async function (prep) {
+            try { return { mask: prep.mask, lines: await wedGrabFire(prep) }; }
+            catch (e) { return { mask: prep.mask, lines: (prep.lines || []).concat(["周三抢券失败：" + cmccError(e)]) }; }
+        }));
+        results.forEach(function (r) {
+            r.lines.forEach(function (l) { cmccLog((r.mask ? r.mask + " " : "") + l); });
+            cmccNotifyFor(r.mask, r.lines[0] || "周三抢券完成", r.lines.slice(1).join("\n"));
+        });
+    } finally {
+        CMCC_NO_SAVE = false;
+    }
 }
 
 var GAME_ACTS = [
@@ -2289,6 +2343,7 @@ async function cmccTask(opts) {
     var all = cmccAll();
     var keys = Object.keys(all).filter(function (k) { return k !== "_pending"; });
     if (!keys.length) keys = ["_pending"];
+    if (opts.wedgrabOnly) { await runWedGrabAll(keys); return; }
     for (var i = 0; i < keys.length; i++) {
         CMCC_CUR = keys[i];
         try { await cmccRunOne(opts); }
