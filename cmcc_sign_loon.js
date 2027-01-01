@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.0
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.1
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -547,7 +547,7 @@ function cmccOnRequestBody() {
         return;
     }
 
-    if (/dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(lottery\/|task\/(getTaskSignInfo|visit))/.test(url) || /\/qwhdhub\/giveprize\/award/.test(url)) {
+    if (/dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(lottery\/|task\/(getTaskSignInfo|visit))/.test(url) || /\/qwhdhub\/giveprize\//.test(url) || /dev\.coc\.10086\.cn\/coc\/activities\/growth\//.test(url) || /qqt\.cmicrwx\.cn\/2016tyjf\/xhmqqthy\/(sign\/info|member\/func\/queryIndexReceive|luckBox\/infoList)/.test(url)) {
         // 福利中心抓参（2027-01-01 抓包确认）：cmpp 通用抽奖
         // POST cmpp-manage/lottery/residueLotteryCount {activityId} -> data=剩余次数
         // POST cmpp-manage/lottery/currentLottery {activityId,scene:1} -> 抽奖提交
@@ -557,7 +557,14 @@ function cmccOnRequestBody() {
         var wcObj=null; try{wcObj=JSON.parse(body);}catch(e){}
         var wcHdrs={}; Object.keys(headers||{}).forEach(function(k){ if(!/^(host|content-length|accept-encoding)$/i.test(k)) wcHdrs[k]=headers[k]; });
         var curW=cmccLoad(); var wcPatch={wcAt:Date.now()};
-        if(/dev\.coc/.test(url)) wcPatch.wcHeaders=wcHdrs; else wcPatch.wcAwardHeaders=wcHdrs;
+        // v2.5.1 抓包3829: 暖冬相伴=giveprize/1026112033, award{withStatus:true}->status/noTimesTip/commonPrize(月限已参加NO_OPPORTUNITY);
+        // 网龄回馈 ageFeedbackV2+growth/query{touchCode,provinceCode}->data.level,无领取提交;
+        // 全球通/星动 qqt sign/info/queryIndexReceive/luckBox,无领取提交; 萌新/瓜分仅dx短链/小程序无提交。
+        if(/qqt\.cmicrwx/.test(url)) wcPatch.wcQqtHeaders=wcHdrs;
+        else if(/growth\//.test(url)) wcPatch.wcGrowthHeaders=wcHdrs;
+        else if(/dev\.coc/.test(url)) wcPatch.wcHeaders=wcHdrs; else wcPatch.wcAwardHeaders=wcHdrs;
+        var gpM=/\/qwhdhub\/giveprize\/(\d+)/.exec(url);
+        if(gpM){ var gids=Array.isArray(curW.wcGiveprizeIds)?curW.wcGiveprizeIds.slice():[]; var gid=parseInt(gpM[1],10); if(gids.indexOf(gid)<0)gids.push(gid); wcPatch.wcGiveprizeIds=gids.slice(-20); }
         if(wcObj&&wcObj.activityId){ var ids=Array.isArray(curW.wcActivityIds)?curW.wcActivityIds.slice():[]; if(ids.indexOf(wcObj.activityId)<0)ids.push(wcObj.activityId); wcPatch.wcActivityIds=ids.slice(-20); }
         if(wcObj&&wcObj.taskId){ var tids=Array.isArray(curW.wcSignTaskIds)?curW.wcSignTaskIds.slice():[]; if(tids.indexOf(wcObj.taskId)<0)tids.push(wcObj.taskId); wcPatch.wcSignTaskIds=tids.slice(-20); }
         var hadWc=!!curW.wcHeaders;
@@ -3033,14 +3040,43 @@ async function runWelfareCenter(st){
             lines.push("福利中心签到任务"+tids[t]+":"+(sd.signToday?"今日已签":"今日未签")+"，累计"+(sd.accumulateCount||0)+"天"+(sd.signToday?"":"（签到提交接口待抓包，进页签到一次）"));
         }catch(e){}
     }
-    try{
-        var ah={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
-        if(st.wcAwardHeaders) Object.keys(st.wcAwardHeaders).forEach(function(k){ah[k]=st.wcAwardHeaders[k];});
-        else if(st.h5Cookie) ah.Cookie=st.h5Cookie;
-        var aw=await $task.fetch({url:CMCC_BASE+"/qwhdhub/giveprize/award",method:"POST",headers:ah,body:JSON.stringify({withStatus:true})});
-        var aj=null; try{aj=JSON.parse(aw.body||"");}catch(e){}
-        if(aj&&aj.code==="SUCCESS"){ var ad=aj.data||{}; var n=(ad.addPrize||[]).length+(ad.commonPrize||[]).length; lines.push("福利中心领奖:奖品"+n+"件"); }
-    }catch(e){}
+    // giveprize 按活动领取(暖冬相伴等,月限已参加返回NO_OPPORTUNITY不重复领)
+    var gpActs=[{id:1026112033,name:"暖冬相伴"},{id:1026050700,name:"福利中心giveprize活动"}];
+    (Array.isArray(st.wcGiveprizeIds)?st.wcGiveprizeIds:[]).forEach(function(id){ if(!gpActs.some(function(a){return a.id===id;})) gpActs.push({id:id,name:"giveprize活动"+id}); });
+    for(var g=0;g<gpActs.length;g++){
+        try{
+            var ah={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
+            if(st.wcAwardHeaders) Object.keys(st.wcAwardHeaders).forEach(function(k){ah[k]=st.wcAwardHeaders[k];});
+            else if(st.h5Cookie) ah.Cookie=st.h5Cookie;
+            ah.Referer=CMCC_BASE+"/qwhdhub/giveprize/"+gpActs[g].id;
+            var aw=await $task.fetch({url:CMCC_BASE+"/qwhdhub/giveprize/award",method:"POST",headers:ah,body:JSON.stringify({withStatus:true})});
+            var aj=null; try{aj=JSON.parse(aw.body||"");}catch(e){}
+            if(aj&&aj.code==="SUCCESS"){ var ad=aj.data||{}; var won=(ad.addPrize||[]).concat(ad.commonPrize||[]);
+                lines.push(gpActs[g].name+":"+(ad.status||"")+(ad.noTimesTip?(" "+ad.noTimesTip):"")+(won.length?(" 奖品:"+won.map(function(w){return diyPrizeName(w)||"奖品";}).join("/")):"")); }
+            else lines.push(gpActs[g].name+"领奖失败("+((aj&&aj.code)||aw.statusCode)+" "+((aj&&aj.msg)||"")+")，进活动页抓参");
+        }catch(e){ lines.push(gpActs[g].name+"失败:"+cmccError(e)); }
+    }
+    if(st.wcGrowthHeaders||st.wcHeaders){
+        try{
+            var gh={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
+            var gsrc=st.wcGrowthHeaders||st.wcHeaders; Object.keys(gsrc).forEach(function(k){gh[k]=gsrc[k];});
+            var gr=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/growth/query",method:"POST",headers:gh,body:JSON.stringify({touchCode:"P00000003559",provinceCode:String(st.provinceCode||"871")})});
+            var gj=null; try{gj=JSON.parse(gr.body||"");}catch(e){}
+            if(gj&&gj.success) lines.push("网龄回馈:等级"+(((gj.data||{}).level)||"?")+"（无领取提交，疑似自动到账）");
+        }catch(e){}
+    }
+    if(st.wcQqtHeaders){
+        try{
+            var qh={"Accept":"*/*","User-Agent":st.h5Ua||CMCC_H5_UA};
+            Object.keys(st.wcQqtHeaders).forEach(function(k){qh[k]=st.wcQqtHeaders[k];});
+            var qr=await $task.fetch({url:"https://qqt.cmicrwx.cn/2016tyjf/xhmqqthy/sign/info",method:"GET",headers:qh});
+            var qj=null; try{qj=JSON.parse(qr.body||"");}catch(e){}
+            if(qj) lines.push("全球通/星动:"+(qj.msg||qj.status||""));
+            var ir=await $task.fetch({url:"https://qqt.cmicrwx.cn/2016tyjf/xhmqqthy/member/func/queryIndexReceive.do",method:"GET",headers:qh});
+            var ij=null; try{ij=JSON.parse(ir.body||"");}catch(e){}
+            if(ij&&ij.data) lines.push("全球通可领次数:"+(ij.data.enjoycollectabletimes||0));
+        }catch(e){}
+    }
     return lines;
 }
 
