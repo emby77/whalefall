@@ -1,6 +1,7 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.3.9
+// 中国移动签到 Loon 版（多账号，含分身）v2.4.0
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
-// 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）。
+// 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
+// 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）。
 
 if (typeof $prefs === "undefined" && typeof $persistentStore !== "undefined") {
   var $prefs = {
@@ -479,6 +480,47 @@ function cmccOnRequestBody() {
         cmccUpdate(lxPatch);
         cmccLearnParams(url, lxRef);
         if (lxPatch.lxComponentId && !hadLx) cmccCaptureNotify("灵犀口令参数已获取，09:50 自动查口令/等开抢");
+        return;
+    }
+    if (/\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url)) {
+        // 灵犀福利官抓参：会话 Cookie/Referer/UA 按账号存下，lxwelfare 定时任务复用
+        // （会话失效时走 wedEstablish 对 diy-client/1126095600 重新换票）。
+        var wfPatch = { lxwAt: Date.now() };
+        var wfCk = cmccHeader(headers, "cookie");
+        if (wfCk) {
+            wfPatch.lxwCookie = wfCk;
+            var wfM = /(?:^|;\s*)QWHD_SESSION_TOKEN=([^;]+)/.exec(wfCk);
+            if (wfM) { wfPatch.h5Token = wfM[1]; wfPatch.h5At = Date.now(); wfPatch.h5Cookie = wfCk; }
+        }
+        var wfRef = cmccHeader(headers, "referer");
+        if (wfRef) {
+            wfPatch.lxwReferer = wfRef;
+            if (/\/qwhdhub\/diy-client\//.test(wfRef)) wfPatch.lxwEntry = wfRef;
+        }
+        var wfUa = cmccHeader(headers, "user-agent");
+        if (wfUa) wfPatch.h5Ua = wfUa;
+        var hadWf = !!cmccLoad().lxwCookie;
+        cmccUpdate(wfPatch);
+        cmccLearnParams(url, wfRef);
+        if (wfPatch.lxwCookie && !hadWf) cmccCaptureNotify("灵犀福利官参数已获取，每天自动打卡");
+        return;
+    }
+    if (/dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/task\/(insertSignRecord|getTaskList)/.test(url)) {
+        // 灵犀福利官打卡模板抓参：insertSignRecord 是疑似打卡提交接口（body 带
+        // canvas SSO 流程下发的 token），连同 getTaskList 请求一并按账号存模板，
+        // 定时任务重放；token 刷新方式未验证（见 runLxWelfare 的 TODO）。
+        var wfHdrs = {};
+        Object.keys(headers || {}).forEach(function (k) {
+            if (/^(host|content-length|accept-encoding)$/i.test(k)) return;
+            wfHdrs[k] = headers[k];
+        });
+        var isSign = /insertSignRecord/.test(url);
+        var wfTpl = isSign
+            ? { lxwSignUrl: url, lxwSignHeaders: wfHdrs, lxwSignBody: String(body || ""), lxwSignAt: Date.now() }
+            : { lxwTaskUrl: url, lxwTaskHeaders: wfHdrs, lxwTaskBody: String(body || ""), lxwTaskAt: Date.now() };
+        var hadSign = !!cmccLoad().lxwSignBody;
+        cmccUpdate(wfTpl);
+        if (isSign && !hadSign) cmccCaptureNotify("灵犀福利官打卡模板已获取，每天自动打卡");
         return;
     }
     if (/\/qwhdsso\/appTokenLogin/i.test(url)) {
@@ -2346,6 +2388,7 @@ async function secRunOne() {
 // 已抓包确认（2027-01-01）：
 //   POST /qwhdhub/api/diyLxRedPacket/diyLottery/queryLxWord {componentId}
 //     未开场返回 {code:"HAVE_NEW_OUT_TIME", msg/data:"01月05日10:00:00", success:false}
+//     已获提前入场资格返回 {code:"CAN_ADVANCE", msg/data:"01月05日09:50:00", success:false}
 //   POST /qwhdhub/api/diyLxRedPacket/diyLottery/queryHisWinRecord {}
 //     返回 {code:"SUCCESS", data:[]}（中奖记录列表）
 //   活动页 GET /qwhdhub/diy-client/1126037461（会话失效时 SSO 换票入口）
@@ -2389,7 +2432,7 @@ function lxCleanWord(text) {
     if (!w || w.length < 2 || w.length > 20) return "";
     if (/^\d+$/.test(w)) return "";
     if (/\d{1,2}月|\d{1,2}日|\d{1,2}:\d{2}|提前入场|开抢|下期|资格|红包|充值券|成功|失败/.test(w)) return "";
-    if (/^(SUCCESS|HAVE_NEW_OUT_TIME|true|false|null)$/i.test(w)) return "";
+    if (/^(SUCCESS|HAVE_NEW_OUT_TIME|CAN_ADVANCE|true|false|null)$/i.test(w)) return "";
     return w;
 }
 
@@ -2605,7 +2648,29 @@ async function runLxWord(st) {
         r = await lxQuery(st, sess);
     }
     if (r) lxStoreWord(st, lxExtractWord(r), lxNextTextFrom(r));
-    if (r && r.code === "HAVE_NEW_OUT_TIME") {
+    if (r && r.code === "CAN_ADVANCE") {
+        // 已获提前入场资格（如 01月05日09:50:00 提前入场，10:00 开抢），不是失败。
+        var advText = String(r.data || r.msg || "");
+        var advTarget = lxParseNext(advText);
+        st.lxNext = advText;
+        st.lxNextAt = advTarget;
+        st.lxAdvance = advText;
+        st.lxSentOk = true;
+        cmccSave(st);
+        lines.push("灵犀口令:已获提前入场资格【" + advText + "】，开抢时输口令抢券");
+        var advWait = advTarget - Date.now();
+        if (advTarget && advWait > 0 && advWait <= 15 * 60 * 1000) {
+            lines.push("灵犀口令:距提前入场约" + Math.ceil(advWait / 60000) + "分钟，等到入场再查");
+            await cmccSleep(advWait + 300);
+            r = await lxQuery(st, sess);
+            if (r) lxStoreWord(st, lxExtractWord(r), lxNextTextFrom(r));
+            if (r && (r.success || r.code === "SUCCESS")) {
+                lines = lines.concat(await lxGrabAttempt(st, sess, r));
+            } else {
+                lines.push("灵犀口令:提前入场后查询 " + ((r && r.code) || "") + " " + ((r && r.msg) || "") + "，请在App内等开抢输口令");
+            }
+        }
+    } else if (r && r.code === "HAVE_NEW_OUT_TIME") {
         var nextText = String(r.data || r.msg || "");
         var target = lxParseNext(nextText);
         st.lxNext = nextText;
@@ -2650,6 +2715,134 @@ async function runLxWord(st) {
     return lines;
 }
 
+
+// ===== 灵犀福利官（每日打卡，打卡3/5/7次领话费券）=====
+// 已抓包确认（2027-01-01，进灵犀福利官页）：
+//   活动页 GET /qwhdhub/diy-client/1126095600（会话失效时 SSO 换票入口）
+//   POST /qwhdhub/api/diyLxWelfareOfficer/diyQueryClockInRecordList {}
+//     -> {code:"SUCCESS", data:[{weekData:"MONDAY",status:false} x7], success:true}
+//   GET  /qwhdhub/api/diyLxWelfareOfficer/diyQueryAllPrize
+//     -> data:[{name:"0.5元话费兑换券",level:1,pool:"灵犀福利官1期",...} x3]
+//   POST /qwhdhub/api/diyLxWelfareOfficer/diyQueryPrizeList {} -> data:[]（已领奖品）
+//   POST dev.coc.10086.cn/coc3/coc3-market-activity/cmpp-manage/task/insertSignRecord
+//     {token:"<canvas SSO 下发的长 token>"} -> {resultCode:0,msg:"success"}
+//     疑似真正的打卡提交接口；同域 getTaskList {taskIdList,scene,moduleSource,queryType}
+//     为打卡任务查询。两者都靠抓参存模板重放。
+// TODO(未验证)：insertSignRecord 的 token 刷新方式未知——它来自 dev.coc canvas
+// SSO 流程（codeEncryptPhone/userLoginV2 等），脚本暂不伪造刷新；重放失败时
+// 通知用户进灵犀福利官页手动点一次「立即打卡」重新抓模板。需抓一次完整的
+// 「点立即打卡」流程确认 token 来源/有效期后，再补自动刷新。
+var LXW_API = CMCC_BASE + "/qwhdhub/api/diyLxWelfareOfficer";
+var LXW_ENTRY = CMCC_BASE + "/qwhdhub/diy-client/1126095600";
+var LXW_TIERS = [{ n: 3, name: "0.5元话费兑换券" }, { n: 5, name: "2元话费加赠券" }, { n: 7, name: "3元话费加赠券" }];
+
+function lxwTodayKey() {
+    var bj = new Date(Date.now() + 8 * 3600 * 1000);
+    return ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][bj.getUTCDay()];
+}
+
+function lxwParseRecords(r) {
+    var list = r && Array.isArray(r.data) ? r.data : null;
+    if (!list) return null;
+    var today = lxwTodayKey(), count = 0, todayDone = false;
+    list.forEach(function (d) {
+        if (d && d.status) count++;
+        if (d && String(d.weekData || "").toUpperCase() === today) todayDone = !!d.status;
+    });
+    return { count: count, todayDone: todayDone, total: list.length };
+}
+
+async function lxwReplay(url, headers, body) {
+    var hdrs = {};
+    Object.keys(headers || {}).forEach(function (k) {
+        if (/^(host|content-length)$/i.test(k)) return;
+        hdrs[k] = headers[k];
+    });
+    var resp = await $task.fetch({ url: url, method: "POST", headers: hdrs, body: String(body || "") });
+    var json = null;
+    try { json = JSON.parse(resp.body || ""); } catch (e) {}
+    return { status: Number(resp.statusCode || 0), json: json, body: String(resp.body || "") };
+}
+
+async function runLxWelfare(st) {
+    var lines = [];
+    var sess = (st.lxwCookie || st.lxCookie)
+        ? { cookie: st.lxwCookie || st.lxCookie, referer: st.lxwReferer || st.lxwEntry || LXW_ENTRY } : null;
+    var r = null;
+    if (sess) {
+        try { r = await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}); } catch (e) { r = null; }
+        if (lxAuthLike(r) || !lxwParseRecords(r)) { sess = null; r = null; }
+    }
+    if (!sess) {
+        try {
+            sess = await wedEstablish(st, st.lxwEntry || LXW_ENTRY);
+        } catch (e) {
+            lines.push("灵犀福利官:尚未抓参/会话失效，请打开中国移动 App 进「灵犀福利官」页点一次「立即打卡」抓参");
+            return lines;
+        }
+        st.lxwCookie = sess.cookie;
+        st.lxwReferer = sess.referer;
+        cmccSave(st);
+        r = await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {});
+    }
+    var rec = lxwParseRecords(r);
+    if (!rec) {
+        lines.push("灵犀福利官:打卡记录查询失败 " + ((r && r.code) || "") + " " + ((r && r.msg) || "") + "，请进灵犀福利官页一次重新抓参");
+        return lines;
+    }
+    if (rec.todayDone) {
+        lines.push("灵犀福利官:今日已打卡");
+    } else if (st.lxwSignUrl && st.lxwSignBody) {
+        // 先重放 getTaskList 模拟进页查任务（结果仅记日志），再重放打卡提交模板。
+        if (st.lxwTaskUrl && st.lxwTaskBody) {
+            try {
+                var tq = await lxwReplay(st.lxwTaskUrl, st.lxwTaskHeaders, st.lxwTaskBody);
+                cmccLog("灵犀福利官 getTaskList 重放 HTTP " + tq.status + " resultCode=" + ((tq.json && tq.json.resultCode) != null ? tq.json.resultCode : "?"));
+            } catch (e) { cmccLog("灵犀福利官 getTaskList 重放失败：" + cmccError(e)); }
+        }
+        try {
+            var sign = await lxwReplay(st.lxwSignUrl, st.lxwSignHeaders, st.lxwSignBody);
+            var signOk = sign.json && Number(sign.json.resultCode) === 0;
+            cmccLog("灵犀福利官 insertSignRecord 重放 HTTP " + sign.status + " resultCode=" + ((sign.json && sign.json.resultCode) != null ? sign.json.resultCode : "?") + " msg=" + ((sign.json && sign.json.msg) || ""));
+            if (signOk) {
+                lines.push("灵犀福利官:今日打卡成功");
+            } else {
+                lines.push("灵犀福利官:打卡提交未成功(HTTP " + sign.status + " " + ((sign.json && sign.json.msg) || "") + ")，打卡 token 可能已失效，请进灵犀福利官页手动点一次「立即打卡」重新抓参");
+            }
+        } catch (e) {
+            lines.push("灵犀福利官:打卡提交失败 " + cmccError(e) + "，请进灵犀福利官页手动点一次「立即打卡」重新抓参");
+        }
+        // 提交后复查记录，以服务端状态为准
+        try {
+            var r2 = await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {});
+            var rec2 = lxwParseRecords(r2);
+            if (rec2) rec = rec2;
+        } catch (e) {}
+    } else {
+        lines.push("灵犀福利官:今日未打卡且未抓到打卡模板，请进灵犀福利官页点一次「立即打卡」抓参");
+    }
+    var tierText = LXW_TIERS.map(function (t) {
+        return rec.count >= t.n ? (t.n + "次✓" + t.name) : (t.n + "次" + t.name + "还差" + (t.n - rec.count) + "天");
+    }).join("；");
+    lines.push("灵犀福利官:本周已打卡" + rec.count + "天（" + tierText + "）");
+    try {
+        var prizes = await wedApi(st, sess, "POST", LXW_API + "/diyQueryPrizeList", {});
+        var won = prizes && Array.isArray(prizes.data) ? prizes.data : null;
+        if (won && won.length) {
+            lines.push("灵犀福利官已领奖品" + won.length + "件:" + won.map(function (w) {
+                var f = lxPickFields(w);
+                return f.length ? f.join("/") : "奖品";
+            }).join("；"));
+        } else if (won) {
+            lines.push("灵犀福利官已领奖品:暂无");
+        }
+    } catch (e) {}
+    st.lxwLastRun = new Date().toISOString();
+    st.lxwCount = rec.count;
+    cmccSave(st);
+    return lines;
+}
+
 // 一次运行顺序跑完签到+周三+周末+AI豆任务+兑换+豆苗+秒杀，每个号只发一条汇总通知
 async function cmccRunOne(opts) {
     var st = cmccLoad();
@@ -2667,6 +2860,13 @@ async function cmccRunOne(opts) {
         catch (e) { sections.push("灵犀口令失败：" + cmccError(e)); }
         sections.forEach(function (l) { cmccLog(l); });
         cmccNotify(sections[0] || "灵犀口令完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.lxwelfareOnly) {
+        try { sections.push((await runLxWelfare(cmccLoad())).join("，")); }
+        catch (e) { sections.push("灵犀福利官失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "灵犀福利官完成", sections.slice(1).join("\n"));
         return;
     }
     if (!opts.drawOnly) { try { sections.push((await cmccTaskOne()).join("，")); }
@@ -2692,6 +2892,10 @@ async function cmccRunOne(opts) {
     if (opts.lxword && !opts.drawOnly) {
         try { sections.push((await runLxWord(cmccLoad())).join("，")); }
         catch (e) { sections.push("灵犀口令失败：" + cmccError(e)); }
+    }
+    if (opts.lxwelfare && !opts.drawOnly) {
+        try { sections.push((await runLxWelfare(cmccLoad())).join("，")); }
+        catch (e) { sections.push("灵犀福利官失败：" + cmccError(e)); }
     }
     CMCC_SECKILL_REDEEM_ENABLED = !!opts.seckill;
     if (!opts.drawOnly) { try { sections.push("限时秒杀：" + await secRunOne()); }
@@ -2724,17 +2928,18 @@ function cmccRewrite() {
     }
     if (typeof $request !== "undefined" && $request) {
         var url = $request.url || "";
-        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url)) cmccOnRequestBody();
+        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/task\/(insertSignRecord|getTaskList)/.test(url)) cmccOnRequestBody();
         else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
     }
 }
 
 if (typeof $request === "undefined" && typeof $response === "undefined") {
-    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true };
+    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true };
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
-        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], mode: $argument[7] } : $argument;
-        if (__a.mode === undefined && typeof __a.arg15 === "string") { __a.mode = __a.arg15; __a.arg15 = undefined; } // 旧版插件 argument 兼容
+        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], mode: $argument[8] } : $argument;
+        if (__a.mode === undefined && typeof __a.arg17 === "string") { __a.mode = __a.arg17; __a.arg17 = undefined; } // v2.3.9 插件 argument 兼容
+        if (__a.mode === undefined && typeof __a.arg15 === "string") { __a.mode = __a.arg15; __a.arg15 = undefined; } // 更旧版插件 argument 兼容
         __opts.wed = __on(__a.arg4, true);
         __opts.games = __on(__a.arg5, true);
         __opts.aiTasks = __on(__a.arg6, true);
@@ -2742,9 +2947,11 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.seed = __on(__a.arg8, true);
         __opts.seckill = __on(__a.arg9, false);
         __opts.lxword = __on(__a.arg15, true);
+        __opts.lxwelfare = __on(__a.arg17, true);
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
+        if (__a.mode === 'lxwelfare') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true }; }
         if (__a.mode === 'sign') { __opts.games = false; }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
@@ -2754,6 +2961,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true };
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
         else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
+        else if (__mode === "lxwelfare") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true };
     }
     cmccTask(__opts).catch(function (err) {
         cmccLog("任务失败：" + cmccError(err));
