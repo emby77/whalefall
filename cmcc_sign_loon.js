@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.4.1
+// 中国移动签到 Loon 版（多账号，含分身）v2.4.2
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -494,7 +494,7 @@ function cmccOnRequestBody() {
         var hadSat = !!(cur.satGameComponent || cur.diyCookie);
         cmccUpdate(diyPatch);
         cmccLearnParams(url, diyRef);
-        if ((kind === "sat" || compId) && !hadSat) cmccCaptureNotify("周六游戏中心参数已获取，周六自动抽奖");
+        if ((kind === "sat" || compId) && !hadSat) cmccCaptureNotify("游戏中心参数已获取，有次数且游戏币够就自动抽");
         return;
     }
     if (/\/qwhdhub\/api\/diyLxRedPacket\//.test(url)) {
@@ -1256,7 +1256,8 @@ var GAME_ACTS = [
       signDo: ["POST", "/qwhdhub/api/diySaturdayGame/clockIn"], signQuery: ["POST", "/qwhdhub/api/diySaturdayGame/getClockInStatus"],
       signed: function (d) { return !!d.signed || /已签到/.test(d.message || ""); },
       taskComponent: "50HQAg0-9YaSW4St7MDT",
-      lottery: { kind: "sat", component: "50HQAg0-9YaSW4St7MDT", walletKey: "remainGameVal", cost: 10, countKey: "remain", weekday: 6, startHour: 12, label: "游戏币", stopOnMiss: false } },
+      // 游戏中心不限周六：有剩余次数且游戏币>=10 就抽（用户周五手动可抽验证）。
+      lottery: { kind: "sat", component: "50HQAg0-9YaSW4St7MDT", walletKey: "remainGameVal", cost: 10, countKey: "remain", label: "游戏币", stopOnMiss: false } },
     { name: "追剧领福利", entry: CMCC_BASE + "/qwhdhub/diy-client/1126082530?A_C_CODE=10hep1ZhkL&channelId=P00000119581",
       signDo: ["GET", "/qwhdhub/api/diyVideoDayRedesign/sign/doSign"], signQuery: ["GET", "/qwhdhub/api/diyVideoDayRedesign/sign/querySignStatus"],
       signed: function (d) { return d.todaySignFlag === "1"; },
@@ -1359,33 +1360,39 @@ async function runLottery(st, sess, cfg, drawOpts) {
     if (sess && sess.cookie) { st.diyCookie = sess.cookie; if (sess.referer) st.diyReferer = sess.referer; cmccSave(st); }
     var now = new Date(Date.now() + 8 * 3600 * 1000);
     var isoDay = now.getUTCDay() === 0 ? 7 : now.getUTCDay();
-    var inWindow = (!cfg.weekday || isoDay === cfg.weekday) && (!cfg.startHour || now.getUTCHours() >= cfg.startHour);
-    // draw 定时只抽当天对应活动（周六=游戏中心、周日=幸运抽奖机），其余只汇报剩余；
-    // 非窗口时段同样只汇报、不消耗（幸运抽奖机周日限时开放、周一清零）。
-    var reportOnly = !inWindow || (drawOpts.drawOnly && cfg.weekday && isoDay !== cfg.weekday);
+    // 游戏中心（kind=sat，无 weekday）任何一天都抽：remain>0 且游戏币>=10 即可，
+    // 每日签到与 draw 定时都走这里。幸运抽奖机周日限时开放、周一清零，
+    // 只在周日真抽（周日签到/draw 定时），其余日子只汇报剩余、不消耗。
+    var reportOnly = !!(cfg.weekday && isoDay !== cfg.weekday);
     return await diyAutoDraw(st, sess, componentId, label, {
         maxDraws: 30, cost: cfg.kind === "sat" ? (cfg.cost || 10) : 0,
         stopOnMiss: cfg.stopOnMiss, reportOnly: reportOnly,
-        reportNote: reportOnly ? "未到窗口(周" + cfg.weekday + (cfg.startHour ? " " + cfg.startHour + ":00起" : "") + ")，不消耗" : ""
+        reportNote: reportOnly ? "周日限时开放，未到周日不消耗" : ""
     });
 }
 
-// 签到模式轻量汇报：只用抓参存下的会话查剩余，不换票、不消耗；周六窗口内由 draw 定时抽。
-async function diyRemainReport(st) {
+// 每日签到模式抽奖（sign 模式不跑 runGames 任务，这里单独抽）：
+// 游戏中心任何一天有次数且游戏币>=10 就抽完；幸运抽奖机只在周日抽
+// （非周日只汇报剩余）。走 wedEstablish 换票，与 draw 定时同一套
+// runLottery/diyAutoDraw，每抽前复查 remain、上限30，不会超抽。
+// 从未抓参的号静默跳过，避免拖慢每日签到。
+async function diySignDraw(st, opts) {
+    opts = opts || {};
     if (!st.diyCookie && !st.satGameComponent && !st.weekendComponent) return "";
-    var sess = { cookie: st.diyCookie || st.h5Cookie || "", referer: st.diyReferer || "" };
-    if (!sess.cookie) return "";
     var parts = [];
-    var satId = st.satGameComponent || (GAME_ACTS[0].lottery || {}).component;
-    var wkId = st.weekendComponent || (GAME_ACTS[1].lottery || {}).component;
-    try {
-        var a = await diyRemain(st, sess, satId);
-        if (a.ok && a.remain != null) parts.push("周六游戏中心剩余" + a.remain + "次" + (a.gameVal != null ? "/游戏币" + a.gameVal : ""));
-    } catch (e) {}
-    try {
-        var b = await diyRemain(st, sess, wkId);
-        if (b.ok && b.remain != null) parts.push("周日幸运抽奖机剩余" + b.remain + "次");
-    } catch (e) {}
+    for (var i = 0; i < GAME_ACTS.length; i++) {
+        var act = GAME_ACTS[i];
+        if (!act.lottery) continue;
+        var kind = act.lottery.kind;
+        if (kind === "sat" && opts.satGame === false) continue;
+        if (kind === "weekend" && opts.weekendDraw === false) continue;
+        try {
+            var sess = await wedEstablish(st, act.entry);
+            parts.push(act.name + " " + await runLottery(st, sess, act.lottery, opts));
+        } catch (e) {
+            parts.push(act.name + "抽奖失败:" + cmccError(e));
+        }
+    }
     return parts.join("，");
 }
 
@@ -3014,8 +3021,10 @@ async function cmccRunOne(opts) {
         try { sections.push("AI豆苗：" + await seedRunOne()); }
         catch (e) { sections.push("AI豆苗失败：" + cmccError(e)); }
     }
-    if (!opts.drawOnly && opts.satGame !== false) {
-        try { var diyRep = await diyRemainReport(cmccLoad()); if (diyRep) sections.push(diyRep); } catch (e) {}
+    // 每日签到时也抽：游戏中心不限星期，幸运抽奖机仅周日（见 diySignDraw）。
+    // draw 模式已在 runGames 里抽过，这里不重复。
+    if (!opts.drawOnly && !opts.games) {
+        try { var diyRep = await diySignDraw(cmccLoad(), opts); if (diyRep) sections.push(diyRep); } catch (e) { sections.push("抽奖失败：" + cmccError(e)); }
     }
     if (opts.lxword && !opts.drawOnly) {
         try { sections.push((await runLxWord(cmccLoad())).join("，")); }
