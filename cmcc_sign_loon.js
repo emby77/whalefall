@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.2
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.3
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -571,7 +571,7 @@ function cmccOnRequestBody() {
         var gpM=/\/qwhdhub\/giveprize\/(\d+)/.exec(url);
         if(gpM){ var gids=Array.isArray(curW.wcGiveprizeIds)?curW.wcGiveprizeIds.slice():[]; var gid=parseInt(gpM[1],10); if(gids.indexOf(gid)<0)gids.push(gid); wcPatch.wcGiveprizeIds=gids.slice(-20); }
         if(wcObj&&wcObj.activityId){ var ids=Array.isArray(curW.wcActivityIds)?curW.wcActivityIds.slice():[]; if(ids.indexOf(wcObj.activityId)<0)ids.push(wcObj.activityId); wcPatch.wcActivityIds=ids.slice(-20); }
-        if(wcObj&&wcObj.taskId){ var tids=Array.isArray(curW.wcSignTaskIds)?curW.wcSignTaskIds.slice():[]; if(tids.indexOf(wcObj.taskId)<0)tids.push(wcObj.taskId); wcPatch.wcSignTaskIds=tids.slice(-20); }
+        if(wcObj&&wcObj.taskId&&/task\/(getTaskSignInfo|accumulateSign)/.test(url)){ var tids=Array.isArray(curW.wcSignTaskIds)?curW.wcSignTaskIds.slice():[]; if(tids.indexOf(wcObj.taskId)<0)tids.push(wcObj.taskId); wcPatch.wcSignTaskIds=tids.slice(-20); }
         if(wcObj&&wcObj.taskId&&(wcObj.channelCode||wcObj.wtAc)){ var sm=(curW.wcSignMeta&&typeof curW.wcSignMeta==="object")?Object.assign({},curW.wcSignMeta):{}; sm[wcObj.taskId]={channelCode:wcObj.channelCode||"",wtAc:wcObj.wtAc||""}; wcPatch.wcSignMeta=sm; }
         if(wcObj&&wcObj.activityId&&(wcObj.channelNo||wcObj.referer||wcObj.wtAc)){ var am=(curW.wcActMeta&&typeof curW.wcActMeta==="object")?Object.assign({},curW.wcActMeta):{}; am[wcObj.activityId]={channelNo:wcObj.channelNo||"",referer:wcObj.referer||"",wtAc:wcObj.wtAc||""}; wcPatch.wcActMeta=am; }
         if(wcObj&&Array.isArray(wcObj.taskIdList)&&wcObj.scene===0){ var tls=Array.isArray(curW.wcTaskIdLists)?curW.wcTaskIdLists.slice():[]; var tkey=wcObj.taskIdList.join(","); if(!tls.some(function(x){return Array.isArray(x)&&x.join(",")===tkey;}))tls.push(wcObj.taskIdList.slice(0,20)); wcPatch.wcTaskIdLists=tls.slice(-10); }
@@ -3015,10 +3015,23 @@ async function runLxWelfare(st) {
 var WC_ACTS=[{id:18114,name:"日日领好礼兑换",cap:10,channelNo:"P00000131250",referer:"271rrlhlbld",wtAc:"P00000131250_"},{id:18007,name:"岁末年初拆红包",cap:5,channelNo:"P00000152630",referer:"271rrlhlbld&26smncld",wtAc:"P00000131250_"},{id:18117,name:"月月刮惊喜",cap:10},{id:17761,name:"一豆赢惊喜",cap:3}];
 var WC_SIGN_DEFS={3370:{name:"日日领好礼签到",channelCode:"P00000131250",wtAc:"P00000131250_"}};
 async function wcApi(st,path,body){
+    // 优先抓参模板；无模板/失效时用豆苗同款 dev.coc SSO 自登录（seedToken->phone头），不再依赖进页抓参
+    async function once(headers){
+        var res=await $task.fetch({url:"https://dev.coc.10086.cn/coc3/coc3-market-activity/cmpp-manage/"+path,method:"POST",headers:headers,body:JSON.stringify(body||{})});
+        try{return JSON.parse(res.body||"");}catch(e){return {code:"HTTP_"+res.statusCode,msg:"响应非JSON"};}
+    }
+    function authBad(r){ return !r||r.resultCode===-516||/登录|未登录|token|session/i.test(String(r.msg||"")+" "+String(r.code||"")); }
     var headers={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","Accept-Language":"zh-CN,zh-Hans;q=0.9","User-Agent":st.h5Ua||CMCC_H5_UA};
     if(st.wcHeaders) Object.keys(st.wcHeaders).forEach(function(k){headers[k]=st.wcHeaders[k];});
-    var res=await $task.fetch({url:"https://dev.coc.10086.cn/coc3/coc3-market-activity/cmpp-manage/"+path,method:"POST",headers:headers,body:JSON.stringify(body||{})});
-    try{return JSON.parse(res.body||"");}catch(e){return {code:"HTTP_"+res.statusCode,msg:"响应非JSON"};}
+    else if(st.wcToken) headers.phone=st.wcToken;
+    var r=await once(headers);
+    if(authBad(r)&&(st.appToken||st.tpl)){
+        try{
+            var tk=await seedToken(st,cmccStatePhone(st));
+            if(tk&&tk.token){ st.wcToken=tk.token; cmccSave(st); headers.phone=tk.token; delete headers.Cookie; delete headers.cookie; r=await once(headers); }
+        }catch(e){}
+    }
+    return r;
 }
 async function runWelfareCenter(st){
     var lines=[];
@@ -3231,7 +3244,7 @@ function cmccRewrite() {
     }
     if (typeof $request !== "undefined" && $request) {
         var url = $request.url || "";
-        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(task\/(insertSignRecord|getTaskList|getTaskSignInfo|visit)|lottery\/)|\/qwhdhub\/giveprize\/award/.test(url) || /\/qwhdhub\/diyLottery\/(lotterySafely|period\/remain)\//.test(url) || /\/qwhdhub\/api\/diySaturdayGame\//.test(url)) cmccOnRequestBody();
+        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(task\/(insertSignRecord|getTaskList|getTaskSignInfo|visit|accumulateSign)|lottery\/)|\/qwhdhub\/giveprize\/|dev\.coc\.10086\.cn\/coc\/activities\/growth\/|qqt\.cmicrwx\.cn\/2016tyjf\/xhmqqthy\//.test(url) || /\/qwhdhub\/diyLottery\/(lotterySafely|period\/remain)\//.test(url) || /\/qwhdhub\/api\/diySaturdayGame\//.test(url)) cmccOnRequestBody();
         else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
     }
 }
@@ -3260,7 +3273,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
         if (__a.mode === 'lxwelfare') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true }; }
-        if (__a.mode === 'sign') { __opts.games = false; }
+        if (__a.mode === 'sign') { /* 每日签到也跑周末拓展任务/抽奖（代币任务是每日的），不再关 games */ }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
         if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false };

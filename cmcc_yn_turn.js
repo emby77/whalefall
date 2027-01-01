@@ -68,6 +68,21 @@ function post(ck, path, body) {
     });
   });
 }
+function getPage(ck) {
+  return new Promise(resolve => {
+    $httpClient.get({ url: PAGE, headers: { 'Cookie': ck, 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15' }, timeout: 15000, 'auto-cookie': false },
+      (err, resp, data) => resolve(String(data || '')));
+  });
+}
+async function ensureParams(ck, sv) {
+  if (sv.constId && sv.ipCode) return sv;
+  const html = await getPage(ck);
+  const c = html.match(/constId["'=: ]+([A-Za-z0-9_-]+)/), p = html.match(/ipCode["'=: ]+([A-Za-z0-9_-]+)/);
+  if (c && !sv.constId) sv.constId = c[1];
+  if (p && !sv.ipCode) sv.ipCode = p[1];
+  log('页面取参 constId=' + (sv.constId ? '有' : '无') + ' ipCode=' + (sv.ipCode ? '有' : '无'));
+  return sv;
+}
 const act = (ck, method, extra) =>
   post(ck, '/act/action.do', 'reqUrl=daily2020S2&method=' + method + '&actCode=1425' + (extra || ''));
 
@@ -80,7 +95,7 @@ async function runAccount(label, acc) {
   const ck = acc.cookie || '';
   const lines = [];
   if (!ck) { notify(label + ' 未抓参', '请打开天天大转盘页面一次抓参'); return; }
-  const sv = { constId: acc.constId || '', ipCode: acc.ipCode || '' };
+  const sv = await ensureParams(ck, { constId: acc.constId || '', ipCode: acc.ipCode || '' });
 
   const sd = await act(ck, 'showSignedDays');
   const sdo = (sd.json && sd.json.resultObj) || {};

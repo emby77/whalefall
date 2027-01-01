@@ -17,8 +17,10 @@ function ynCookieVal(ck, name) {
   return '';
 }
 function ynAccountKey(ck) {
-  const id = ynCookieVal(ck, 'yn_cid') || ynCookieVal(ck, 'gdp_user_id');
-  return id ? ynHash(id) : '';
+  const id = ynCookieVal(ck, 'yn_cid') || ynCookieVal(ck, 'gdp_user_id') ||
+    ynCookieVal(ck, 'JSESSIONID') || ynCookieVal(ck, 'SESSION') || '';
+  // 无身份 cookie 时用整串 cookie 哈希兜底，不再静默丢弃抓参（旧版 key='' 什么都不存）
+  return id ? ynHash(id) : (ck ? ynHash(ck) : '');
 }
 function ynLoadAccounts() {
   try {
@@ -66,11 +68,11 @@ if (req) {
       $persistentStore.write(ck, 'cmcc_yn_turn_cookie');
     }
     // lottery/signIn 请求体里的 constId/ipCode 记到该账号
-    if (req.body && /method=(lottery|signIn)/.test(String(req.body))) {
+    if ((req.body && /constId=/.test(String(req.body))) || /constId=/.test(u)) { const src = String(req.body || '') + '&' + u;
       const c = String(req.body).match(/constId=([^&"]+)/), p = String(req.body).match(/ipCode=([^&"]+)/);
-      if (key && accounts[key] && c && p) {
-        accounts[key].constId = decodeURIComponent(c[1]);
-        accounts[key].ipCode = decodeURIComponent(p[1]);
+      if (key && accounts[key] && (c || p)) {
+        if (c) accounts[key].constId = decodeURIComponent(c[1]);
+        if (p) accounts[key].ipCode = decodeURIComponent(p[1]);
         accounts[key].updatedAt = Date.now();
       }
     }
