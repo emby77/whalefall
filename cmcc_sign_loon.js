@@ -1,5 +1,6 @@
-// 中国移动签到 Loon 版（多账号，含分身）
-// 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// 中国移动签到 Loon 版（多账号，含分身）v2.3.9
+// 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
+// 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）。
 
 if (typeof $prefs === "undefined" && typeof $persistentStore !== "undefined") {
   var $prefs = {
@@ -450,6 +451,36 @@ function cmccOnRequestBody() {
     var url = ($request && $request.url) || "";
     var body = ($request && $request.body) || "";
     var headers = ($request && $request.headers) || {};
+    if (/h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url)) {
+        lxChatCapture(url, headers, body);
+        return;
+    }
+    if (/\/qwhdhub\/api\/diyLxRedPacket\//.test(url)) {
+        // 灵犀口令抓参：queryLxWord 请求体带 componentId，连同会话 Cookie/Referer/UA
+        // 按账号存下，lxword 定时任务复用（会话失效时走 wedEstablish 重新换票）。
+        var lxObj = null;
+        try { lxObj = JSON.parse(body); } catch (e) {}
+        var lxPatch = { lxAt: Date.now() };
+        if (lxObj && lxObj.componentId) lxPatch.lxComponentId = String(lxObj.componentId);
+        var lxCk = cmccHeader(headers, "cookie");
+        if (lxCk) {
+            lxPatch.lxCookie = lxCk;
+            var lxM = /(?:^|;\s*)QWHD_SESSION_TOKEN=([^;]+)/.exec(lxCk);
+            if (lxM) { lxPatch.h5Token = lxM[1]; lxPatch.h5At = Date.now(); lxPatch.h5Cookie = lxCk; }
+        }
+        var lxRef = cmccHeader(headers, "referer");
+        if (lxRef) {
+            lxPatch.lxReferer = lxRef;
+            if (/\/qwhdhub\/diy-client\//.test(lxRef)) lxPatch.lxEntry = lxRef;
+        }
+        var lxUa = cmccHeader(headers, "user-agent");
+        if (lxUa) lxPatch.h5Ua = lxUa;
+        var hadLx = !!cmccLoad().lxComponentId;
+        cmccUpdate(lxPatch);
+        cmccLearnParams(url, lxRef);
+        if (lxPatch.lxComponentId && !hadLx) cmccCaptureNotify("灵犀口令参数已获取，09:50 自动查口令/等开抢");
+        return;
+    }
     if (/\/qwhdsso\/appTokenLogin/i.test(url)) {
         var obj = null;
         try { obj = JSON.parse(body); } catch (e) {}
@@ -504,6 +535,10 @@ function cmccOnResponse() {
         cmccCaptureNotify("活动 CK 已获取");
     }
     if (typeof body !== "string" || !body.length) return;
+    var lxReqUrl = (typeof $request !== "undefined" && $request && $request.url) || "";
+    if (/\/diyLottery\/queryLxWord/.test(lxReqUrl) || /\/qwhdhub\/diyActivity\/info\//.test(lxReqUrl)) {
+        try { lxCaptureResponse(lxReqUrl, body); } catch (e) {}
+    }
     var obj = null;
     try { obj = JSON.parse(body); } catch (e) {}
     if (obj) {
@@ -2300,6 +2335,321 @@ async function secRunOne() {
 }
 
 
+// ===== 灵犀「发口令 抢红包」口令抢券（活动至 2027-01-16，至高 9 元充值券）=====
+// 流程：识别到本期口令后，脚本自动向灵犀对话发口令句（如「口令是小寒寻梅去」，
+// 仅为示例，每期口令不同、识别到什么发什么）拿提前入场资格；到点（如 1月5日
+// 10:00，09:50 提前入场）输口令抢券。脚本做：抓对话模板 -> 识别口令 -> 自动发
+// 口令拿资格 -> 查下期口令时间 -> 窗口内等到开抢 -> 开场后轮询 queryLxWord 并
+// 汇报返回的口令/奖品字段 + queryHisWinRecord 中奖记录。
+// 自动发口令依赖抓参：进活动页抓 componentId/口令，并跟灵犀说一次话抓对话模板
+// （POST h.app.coc.10086.cn/lingxi/api/v1/chat 的请求头/请求体/消息字段路径）。
+// 已抓包确认（2027-01-01）：
+//   POST /qwhdhub/api/diyLxRedPacket/diyLottery/queryLxWord {componentId}
+//     未开场返回 {code:"HAVE_NEW_OUT_TIME", msg/data:"01月05日10:00:00", success:false}
+//   POST /qwhdhub/api/diyLxRedPacket/diyLottery/queryHisWinRecord {}
+//     返回 {code:"SUCCESS", data:[]}（中奖记录列表）
+//   活动页 GET /qwhdhub/diy-client/1126037461（会话失效时 SSO 换票入口）
+// TODO(未验证)：真正的「输口令抢券」提交接口尚未抓到——活动未开场时页面不发该请求。
+// 需在开抢时刻（如 1月5日 10:00）手动抢一次并抓包，确认提交接口的路径/请求体
+// （口令字段名、是否带 componentId/资格票据）后，在 lxGrabAttempt 里补上提交动作；
+// 在此之前开场后只轮询 queryLxWord 并通知返回内容，不伪造抢券请求。
+var LX_API = CMCC_BASE + "/qwhdhub/api/diyLxRedPacket/diyLottery";
+var LX_ENTRY = CMCC_BASE + "/qwhdhub/diy-client/1126037461";
+
+function lxParseNext(text) {
+    // "01月05日10:00:00" -> 北京时间时间戳；已过则按明年算（跨年活动兜底）
+    var m = /(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(text || ""));
+    if (!m) return 0;
+    var bj = new Date(Date.now() + 8 * 3600 * 1000);
+    var t = Date.UTC(bj.getUTCFullYear(), Number(m[1]) - 1, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5] || 0)) - 8 * 3600 * 1000;
+    if (t < Date.now() - 12 * 3600 * 1000) t = Date.UTC(bj.getUTCFullYear() + 1, Number(m[1]) - 1, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5] || 0)) - 8 * 3600 * 1000;
+    return t;
+}
+
+function lxPickFields(data) {
+    // 开场后 data 形态未验证：浅层挑口令/奖品相关字段汇报，不猜结构
+    var out = [];
+    function scan(o, depth) {
+        if (!o || typeof o !== "object" || depth > 2) return;
+        Object.keys(o).forEach(function (k) {
+            var v = o[k];
+            if (/word|kouling|password|prize|award|coupon|amount|name|title/i.test(k) && (typeof v === "string" || typeof v === "number") && String(v)) {
+                out.push(k + "=" + String(v).slice(0, 60));
+            } else if (v && typeof v === "object") scan(v, depth + 1);
+        });
+    }
+    if (typeof data === "string" && data) out.push(data.slice(0, 80));
+    else scan(data, 0);
+    return out;
+}
+
+
+function lxCleanWord(text) {
+    var w = String(text || "").trim().replace(/^[【\["'“”‘’\s]+/, "").replace(/[】\]"'“”‘’\s。！!？?，,；;：:]+$/, "").trim();
+    if (!w || w.length < 2 || w.length > 20) return "";
+    if (/^\d+$/.test(w)) return "";
+    if (/\d{1,2}月|\d{1,2}日|\d{1,2}:\d{2}|提前入场|开抢|下期|资格|红包|充值券|成功|失败/.test(w)) return "";
+    if (/^(SUCCESS|HAVE_NEW_OUT_TIME|true|false|null)$/i.test(w)) return "";
+    return w;
+}
+
+function lxWordFromText(text) {
+    var t = String(text || "");
+    var m = /口令(?:是|为)?\s*[:：]?\s*【?([^【】\s，。！!？?；;]{2,20})】?/.exec(t);
+    if (m) { var w = lxCleanWord(m[1]); if (w) return w; }
+    var re = /【([^【】]{2,20})】/g, mm;
+    while ((mm = re.exec(t))) { var w2 = lxCleanWord(mm[1]); if (w2) return w2; }
+    return "";
+}
+
+function lxExtractWord(data) {
+    // 从 queryLxWord / diyActivity/info 响应里识别本期口令：优先口令类字段名，
+    // 其次「口令是X」/【X】文本模式；日期时间类内容会被 lxCleanWord 排除。
+    var found = "";
+    function scan(o, depth) {
+        if (found || !o || depth > 5) return;
+        if (typeof o === "string") { found = lxWordFromText(o); return; }
+        if (typeof o !== "object") return;
+        var keys = Object.keys(o);
+        for (var i = 0; i < keys.length && !found; i++) {
+            var k = keys[i], v = o[k];
+            if (typeof v === "string" && /(^|_)(lx)?word$|kouling|pass(word|phrase)|secret|answer|口令/i.test(k)) {
+                found = lxCleanWord(v) || lxWordFromText(v);
+            }
+        }
+        for (var j = 0; j < keys.length && !found; j++) scan(o[keys[j]], depth + 1);
+    }
+    scan(data, 0);
+    return found;
+}
+
+function lxNextTextFrom(data) {
+    var found = "";
+    function scan(o, depth) {
+        if (found || !o || depth > 5) return;
+        if (typeof o === "string") {
+            var m = /\d{1,2}月\d{1,2}日\s*\d{1,2}:\d{2}(?::\d{2})?/.exec(o);
+            if (m) found = m[0];
+            return;
+        }
+        if (typeof o !== "object") return;
+        Object.keys(o).forEach(function (k) { scan(o[k], depth + 1); });
+    }
+    scan(data, 0);
+    return found;
+}
+
+function lxStoreWord(st, word, nextText) {
+    var changed = false;
+    if (word && st.lxWord !== word) { st.lxWord = word; st.lxWordAt = Date.now(); changed = true; }
+    if (nextText) { st.lxNext = nextText; st.lxNextAt = lxParseNext(nextText); }
+    if (changed || nextText) cmccSave(st);
+    return changed;
+}
+
+function lxCaptureResponse(url, body) {
+    var data = null;
+    try { data = JSON.parse(body); } catch (e) { data = body; }
+    var st = cmccLoad();
+    var word = lxExtractWord(data);
+    var nextText = lxNextTextFrom(data);
+    if (lxStoreWord(st, word, nextText) && word) {
+        cmccCaptureNotify("灵犀口令已识别【" + word + "】，将自动发给灵犀拿资格");
+    }
+}
+
+function lxFindMsgField(o, path, depth, best) {
+    if (!o || typeof o !== "object" || depth > 5) return best;
+    Object.keys(o).forEach(function (k) {
+        var v = o[k], p = path.concat([k]);
+        if (typeof v === "string" && v) {
+            var score = 0;
+            if (/口令/.test(v)) score += 10;
+            if (/content|message|msg|text|query|question|input|prompt/i.test(k)) score += 5;
+            if (v.length >= 2 && v.length <= 200) score += 1;
+            if (score >= 6 && (!best || score > best.score)) best = { path: p, score: score, value: v };
+        } else if (v && typeof v === "object") {
+            best = lxFindMsgField(v, p, depth + 1, best);
+        }
+    });
+    return best;
+}
+
+function lxChatCapture(url, headers, body) {
+    var had = !!cmccLoad().lxChatBody;
+    var hdrs = {};
+    Object.keys(headers || {}).forEach(function (k) {
+        if (/^(host|content-length|accept-encoding)$/i.test(k)) return;
+        hdrs[k] = headers[k];
+    });
+    var patch = { lxChatUrl: url, lxChatHeaders: hdrs, lxChatBody: String(body || ""), lxChatAt: Date.now(), lxChatMsgPath: "" };
+    var obj = null;
+    try { obj = JSON.parse(body); } catch (e) {}
+    if (obj && typeof obj === "object") {
+        var hit = lxFindMsgField(obj, [], 0, null);
+        if (hit) {
+            patch.lxChatMsgPath = JSON.stringify(hit.path);
+            var w = lxWordFromText(hit.value);
+            if (w) { patch.lxWord = w; patch.lxWordAt = Date.now(); }
+        }
+    }
+    // 非 JSON 请求体：只存原文，自动发送时尝试替换「口令是…」片段，替换不了会通知。
+    cmccUpdate(patch);
+    if (!had) cmccCaptureNotify("灵犀对话模板已获取，识别到口令后自动发送拿资格");
+}
+
+function lxSetPath(o, path, value) {
+    var cur = o;
+    for (var i = 0; i < path.length - 1; i++) {
+        if (!cur[path[i]] || typeof cur[path[i]] !== "object") return false;
+        cur = cur[path[i]];
+    }
+    cur[path[path.length - 1]] = value;
+    return true;
+}
+
+async function lxAutoSend(st) {
+    var word = lxCleanWord(st.lxWord || "");
+    if (!word) return ["灵犀口令:尚未识别到本期口令，等口令公布后进活动页一次或等定时查询识别"];
+    var period = String(st.lxNext || "") + "|" + word;
+    if (st.lxSentFor === period) return ["灵犀口令:【" + word + "】已自动发过" + (st.lxSentOk ? "，提前入场资格已确认" : "（未确认资格，如未到账请手动发一次）")];
+    if (!st.lxChatUrl || !st.lxChatBody) return ["灵犀口令:已识别【" + word + "】但缺对话模板，请进活动页跟灵犀说一次话抓模板"];
+    var text = "口令是" + word;
+    var body = null;
+    if (st.lxChatMsgPath) {
+        try {
+            var obj = JSON.parse(st.lxChatBody);
+            if (lxSetPath(obj, JSON.parse(st.lxChatMsgPath), text)) body = JSON.stringify(obj);
+        } catch (e) {}
+    }
+    if (body == null && /口令是[^"&<]{1,30}/.test(st.lxChatBody)) {
+        body = st.lxChatBody.replace(/口令是[^"&<]{1,30}/, text);
+    }
+    if (body == null) return ["灵犀口令:对话模板里找不到消息字段，请重新跟灵犀发一次口令句抓模板"];
+    var headers = {};
+    Object.keys(st.lxChatHeaders || {}).forEach(function (k) {
+        if (/^(host|content-length)$/i.test(k)) return;
+        headers[k] = st.lxChatHeaders[k];
+    });
+    var resp;
+    try {
+        resp = await $task.fetch({ url: st.lxChatUrl, method: "POST", headers: headers, body: body });
+    } catch (e) {
+        return ["灵犀口令:自动发送【" + word + "】失败 " + cmccError(e) + "，下次运行重试"];
+    }
+    var reply = String((resp && resp.body) || "");
+    var ok = /提前入场|资格|太准/.test(reply);
+    var status = Number((resp && resp.statusCode) || 0);
+    if (status >= 200 && status < 300) {
+        st.lxSentFor = period;
+        st.lxSentOk = ok;
+        st.lxSentAt = Date.now();
+        cmccSave(st);
+    }
+    if (ok) return ["灵犀口令:已自动发送【" + word + "】，提前入场资格已确认"];
+    return ["灵犀口令:已自动发送【" + word + "】(HTTP " + status + ")，回复未确认资格，请留意灵犀对话"];
+}
+
+async function lxQuery(st, sess) {
+    return await wedApi(st, sess, "POST", LX_API + "/queryLxWord", { componentId: st.lxComponentId });
+}
+
+function lxAuthLike(r) {
+    if (!r) return true;
+    if (/^HTTP_(401|403)$/.test(String(r.code || ""))) return true;
+    return /未登录|登录失效|会话|session|token/i.test(String(r.msg || "") + " " + String(r.code || ""));
+}
+
+async function lxGrabAttempt(st, sess, first) {
+    // TODO(未验证)：补真正的抢券提交接口（见上方说明，需开抢时刻抓包）。
+    // 现阶段：开场后短轮询 queryLxWord，拿到口令/奖品字段立刻汇报，
+    // 方便到点手动输口令；queryHisWinRecord 由 runLxWord 随后核对是否中奖。
+    var lines = [];
+    var r = first;
+    for (var i = 0; i < 10; i++) {
+        var fields = lxPickFields(r && r.data);
+        cmccLog("灵犀口令开场轮询第" + (i + 1) + "发:" + ((r && r.code) || "") + " " + ((r && r.msg) || "") + (fields.length ? " " + fields.join("；") : ""));
+        if (fields.length) {
+            lines.push("灵犀口令:已开场，返回 " + fields.join("；") + "（抢券提交接口待抓包确认，请尽快在App内输口令）");
+            return lines;
+        }
+        if (r && r.success) {
+            lines.push("灵犀口令:已开场(code=" + (r.code || "") + ")，返回无口令/奖品字段，请在App内输口令抢券");
+            return lines;
+        }
+        await cmccSleep(1000);
+        r = await lxQuery(st, sess);
+    }
+    lines.push("灵犀口令:开场轮询10发未见口令字段，最后响应 " + ((r && r.code) || "") + " " + ((r && r.msg) || ""));
+    return lines;
+}
+
+async function runLxWord(st) {
+    var lines = [];
+    if (!st.lxComponentId) {
+        lines.push("灵犀口令:尚未抓参，请打开中国移动 App 进「发口令抢红包」活动页一次");
+        lines = lines.concat(await lxAutoSend(st));
+        return lines;
+    }
+    var sess = st.lxCookie ? { cookie: st.lxCookie, referer: st.lxReferer || st.lxEntry || LX_ENTRY } : null;
+    var r = null;
+    if (sess) {
+        try { r = await lxQuery(st, sess); } catch (e) { r = null; }
+        if (lxAuthLike(r)) { sess = null; r = null; }
+    }
+    if (!sess) {
+        sess = await wedEstablish(st, st.lxEntry || LX_ENTRY);
+        st.lxCookie = sess.cookie;
+        st.lxReferer = sess.referer;
+        cmccSave(st);
+        r = await lxQuery(st, sess);
+    }
+    if (r) lxStoreWord(st, lxExtractWord(r), lxNextTextFrom(r));
+    if (r && r.code === "HAVE_NEW_OUT_TIME") {
+        var nextText = String(r.data || r.msg || "");
+        var target = lxParseNext(nextText);
+        st.lxNext = nextText;
+        st.lxNextAt = target;
+        cmccSave(st);
+        lines.push("灵犀口令:下期【" + nextText + "】开抢（提前10分钟入场）");
+        lines = lines.concat(await lxAutoSend(st));
+        var waitMs = target - Date.now();
+        if (target && waitMs > 0 && waitMs <= 15 * 60 * 1000) {
+            lines.push("灵犀口令:距开抢约" + Math.ceil(waitMs / 60000) + "分钟，等到开抢再查");
+            await cmccSleep(waitMs + 300);
+            r = await lxQuery(st, sess);
+            if (r) lxStoreWord(st, lxExtractWord(r), lxNextTextFrom(r));
+            if (r && r.code === "HAVE_NEW_OUT_TIME") {
+                lines.push("灵犀口令:到点仍未开场(" + String(r.data || r.msg || "") + ")");
+            } else {
+                lines = lines.concat(await lxGrabAttempt(st, sess, r));
+            }
+        }
+    } else if (r && (r.success || r.code === "SUCCESS")) {
+        lines = lines.concat(await lxAutoSend(st));
+        lines = lines.concat(await lxGrabAttempt(st, sess, r));
+    } else {
+        lines.push("灵犀口令:查询失败 " + ((r && r.code) || "") + " " + ((r && r.msg) || ""));
+        lines = lines.concat(await lxAutoSend(st));
+    }
+    try {
+        var his = await wedApi(st, sess, "POST", LX_API + "/queryHisWinRecord", {});
+        var wins = his && Array.isArray(his.data) ? his.data : null;
+        if (wins && wins.length) {
+            var names = wins.map(function (w) {
+                var f = lxPickFields(w);
+                return f.length ? f.join("/") : "奖品";
+            });
+            lines.push("灵犀口令中奖记录" + wins.length + "条:" + names.join("；"));
+        } else if (wins) {
+            lines.push("灵犀口令中奖记录:暂无");
+        }
+    } catch (e) {}
+    st.lxLastRun = new Date().toISOString();
+    cmccSave(st);
+    return lines;
+}
+
 // 一次运行顺序跑完签到+周三+周末+AI豆任务+兑换+豆苗+秒杀，每个号只发一条汇总通知
 async function cmccRunOne(opts) {
     var st = cmccLoad();
@@ -2310,6 +2660,13 @@ async function cmccRunOne(opts) {
         catch (e) { sections.push("周三抢券失败：" + cmccError(e)); }
         sections.forEach(function (l) { cmccLog(l); });
         cmccNotify(sections[0] || "周三抢券完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.lxwordOnly) {
+        try { sections.push((await runLxWord(cmccLoad())).join("，")); }
+        catch (e) { sections.push("灵犀口令失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "灵犀口令完成", sections.slice(1).join("\n"));
         return;
     }
     if (!opts.drawOnly) { try { sections.push((await cmccTaskOne()).join("，")); }
@@ -2331,6 +2688,10 @@ async function cmccRunOne(opts) {
     if (opts.seed) {
         try { sections.push("AI豆苗：" + await seedRunOne()); }
         catch (e) { sections.push("AI豆苗失败：" + cmccError(e)); }
+    }
+    if (opts.lxword && !opts.drawOnly) {
+        try { sections.push((await runLxWord(cmccLoad())).join("，")); }
+        catch (e) { sections.push("灵犀口令失败：" + cmccError(e)); }
     }
     CMCC_SECKILL_REDEEM_ENABLED = !!opts.seckill;
     if (!opts.drawOnly) { try { sections.push("限时秒杀：" + await secRunOne()); }
@@ -2363,24 +2724,27 @@ function cmccRewrite() {
     }
     if (typeof $request !== "undefined" && $request) {
         var url = $request.url || "";
-        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)) cmccOnRequestBody();
+        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url)) cmccOnRequestBody();
         else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
     }
 }
 
 if (typeof $request === "undefined" && typeof $response === "undefined") {
-    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false };
+    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true };
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
-        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], mode: $argument[6] } : $argument;
+        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], mode: $argument[7] } : $argument;
+        if (__a.mode === undefined && typeof __a.arg15 === "string") { __a.mode = __a.arg15; __a.arg15 = undefined; } // 旧版插件 argument 兼容
         __opts.wed = __on(__a.arg4, true);
         __opts.games = __on(__a.arg5, true);
         __opts.aiTasks = __on(__a.arg6, true);
         __opts.gold = __on(__a.arg7, false);
         __opts.seed = __on(__a.arg8, true);
         __opts.seckill = __on(__a.arg9, false);
+        __opts.lxword = __on(__a.arg15, true);
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
+        if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
         if (__a.mode === 'sign') { __opts.games = false; }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
@@ -2389,6 +2753,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         else if (__mode === "games") __opts = { wed: false, games: true };
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true };
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
+        else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
     }
     cmccTask(__opts).catch(function (err) {
         cmccLog("任务失败：" + cmccError(err));
