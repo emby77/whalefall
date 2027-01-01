@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.4.2
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.0
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -546,7 +546,26 @@ function cmccOnRequestBody() {
         if (wfPatch.lxwCookie && !hadWf) cmccCaptureNotify("灵犀福利官参数已获取，每天自动打卡");
         return;
     }
-    if (/dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/task\/(insertSignRecord|getTaskList)/.test(url)) {
+
+    if (/dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(lottery\/|task\/(getTaskSignInfo|visit))/.test(url) || /\/qwhdhub\/giveprize\/award/.test(url)) {
+        // 福利中心抓参（2027-01-01 抓包确认）：cmpp 通用抽奖
+        // POST cmpp-manage/lottery/residueLotteryCount {activityId} -> data=剩余次数
+        // POST cmpp-manage/lottery/currentLottery {activityId,scene:1} -> 抽奖提交
+        // 已确认活动:18114 日日领好礼首日2GB抽奖 / 18117 月月刮惊喜抽奖 / 17761 一豆赢惊喜抽奖
+        // POST cmpp-manage/task/getTaskSignInfo {taskId,needLimit} -> signToday/accumulateCount
+        // POST wx.10086.cn/qwhdhub/giveprize/award {withStatus:true} -> 领奖
+        var wcObj=null; try{wcObj=JSON.parse(body);}catch(e){}
+        var wcHdrs={}; Object.keys(headers||{}).forEach(function(k){ if(!/^(host|content-length|accept-encoding)$/i.test(k)) wcHdrs[k]=headers[k]; });
+        var curW=cmccLoad(); var wcPatch={wcAt:Date.now()};
+        if(/dev\.coc/.test(url)) wcPatch.wcHeaders=wcHdrs; else wcPatch.wcAwardHeaders=wcHdrs;
+        if(wcObj&&wcObj.activityId){ var ids=Array.isArray(curW.wcActivityIds)?curW.wcActivityIds.slice():[]; if(ids.indexOf(wcObj.activityId)<0)ids.push(wcObj.activityId); wcPatch.wcActivityIds=ids.slice(-20); }
+        if(wcObj&&wcObj.taskId){ var tids=Array.isArray(curW.wcSignTaskIds)?curW.wcSignTaskIds.slice():[]; if(tids.indexOf(wcObj.taskId)<0)tids.push(wcObj.taskId); wcPatch.wcSignTaskIds=tids.slice(-20); }
+        var hadWc=!!curW.wcHeaders;
+        cmccUpdate(wcPatch);
+        if(!hadWc) cmccCaptureNotify("福利中心参数已获取，每天自动抽奖/领奖");
+        return;
+    }
+    if (/dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(task\/(insertSignRecord|getTaskList|getTaskSignInfo|visit)|lottery\/)|\/qwhdhub\/giveprize\/award/.test(url)) {
         // 灵犀福利官打卡模板抓参：insertSignRecord 是疑似打卡提交接口（body 带
         // canvas SSO 流程下发的 token），连同 getTaskList 请求一并按账号存模板，
         // 定时任务重放；token 刷新方式未验证（见 runLxWelfare 的 TODO）。
@@ -2975,6 +2994,56 @@ async function runLxWelfare(st) {
     return lines;
 }
 
+
+// 福利中心活动（cmpp 通用抽奖/签到/领奖，多账号循环内每号跑）
+var WC_ACTS=[{id:18114,name:"日日领好礼",cap:10},{id:18117,name:"月月刮惊喜",cap:10},{id:17761,name:"一豆赢惊喜",cap:3}];
+async function wcApi(st,path,body){
+    var headers={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","Accept-Language":"zh-CN,zh-Hans;q=0.9","User-Agent":st.h5Ua||CMCC_H5_UA};
+    if(st.wcHeaders) Object.keys(st.wcHeaders).forEach(function(k){headers[k]=st.wcHeaders[k];});
+    var res=await $task.fetch({url:"https://dev.coc.10086.cn/coc3/coc3-market-activity/cmpp-manage/"+path,method:"POST",headers:headers,body:JSON.stringify(body||{})});
+    try{return JSON.parse(res.body||"");}catch(e){return {code:"HTTP_"+res.statusCode,msg:"响应非JSON"};}
+}
+async function runWelfareCenter(st){
+    var lines=[];
+    var acts=WC_ACTS.slice();
+    (Array.isArray(st.wcActivityIds)?st.wcActivityIds:[]).forEach(function(id){ if(!acts.some(function(a){return a.id===id;})) acts.push({id:id,name:"福利中心活动"+id,cap:10}); });
+    for(var i=0;i<acts.length;i++){
+        var act=acts[i];
+        try{
+            var r=await wcApi(st,"lottery/residueLotteryCount",{activityId:act.id});
+            var remain=typeof r.data==="number"?r.data:parseInt(r.data,10);
+            if(isNaN(remain)){ lines.push(act.name+":查次数失败("+(r.code||"")+" "+(r.msg||"")+")，进活动页抓参"); continue; }
+            if(remain<=0){ lines.push(act.name+":剩余0次"); continue; }
+            var prizes=[];
+            for(var d=0;d<Math.min(remain,act.cap);d++){
+                var dr=await wcApi(st,"lottery/currentLottery",{activityId:act.id,scene:1});
+                var dd=dr.data||{};
+                if(dd.resultCode===0||dr.code==="200"&&dd.lotteryCheck){ prizes.push(diyPrizeName(dd)||(dd.skuId?("奖品"+dd.skuId):"已抽奖")); }
+                else { prizes.push(dd.resultMsg||dr.msg||"未中奖"); break; }
+                await cmccSleep(1000);
+            }
+            lines.push(act.name+"抽"+prizes.length+"次:"+prizes.join("/"));
+        }catch(e){ lines.push(act.name+"失败:"+cmccError(e)); }
+    }
+    var tids=Array.isArray(st.wcSignTaskIds)?st.wcSignTaskIds:[3370];
+    for(var t=0;t<tids.length;t++){
+        try{
+            var si=await wcApi(st,"task/getTaskSignInfo",{taskId:tids[t],needLimit:0});
+            var sd=si.data||{};
+            lines.push("福利中心签到任务"+tids[t]+":"+(sd.signToday?"今日已签":"今日未签")+"，累计"+(sd.accumulateCount||0)+"天"+(sd.signToday?"":"（签到提交接口待抓包，进页签到一次）"));
+        }catch(e){}
+    }
+    try{
+        var ah={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
+        if(st.wcAwardHeaders) Object.keys(st.wcAwardHeaders).forEach(function(k){ah[k]=st.wcAwardHeaders[k];});
+        else if(st.h5Cookie) ah.Cookie=st.h5Cookie;
+        var aw=await $task.fetch({url:CMCC_BASE+"/qwhdhub/giveprize/award",method:"POST",headers:ah,body:JSON.stringify({withStatus:true})});
+        var aj=null; try{aj=JSON.parse(aw.body||"");}catch(e){}
+        if(aj&&aj.code==="SUCCESS"){ var ad=aj.data||{}; var n=(ad.addPrize||[]).length+(ad.commonPrize||[]).length; lines.push("福利中心领奖:奖品"+n+"件"); }
+    }catch(e){}
+    return lines;
+}
+
 // 一次运行顺序跑完签到+周三+周末+AI豆任务+兑换+豆苗+秒杀，每个号只发一条汇总通知
 async function cmccRunOne(opts) {
     var st = cmccLoad();
@@ -3034,6 +3103,10 @@ async function cmccRunOne(opts) {
         try { sections.push((await runLxWelfare(cmccLoad())).join("，")); }
         catch (e) { sections.push("灵犀福利官失败：" + cmccError(e)); }
     }
+    if (opts.welfare && !opts.drawOnly) {
+        try { sections.push((await runWelfareCenter(cmccLoad())).join("，")); }
+        catch (e) { sections.push("福利中心失败：" + cmccError(e)); }
+    }
     CMCC_SECKILL_REDEEM_ENABLED = !!opts.seckill;
     if (!opts.drawOnly) { try { sections.push("限时秒杀：" + await secRunOne()); }
     catch (e) { sections.push("限时秒杀失败：" + cmccError(e)); } }
@@ -3065,16 +3138,17 @@ function cmccRewrite() {
     }
     if (typeof $request !== "undefined" && $request) {
         var url = $request.url || "";
-        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/task\/(insertSignRecord|getTaskList)/.test(url) || /\/qwhdhub\/diyLottery\/(lotterySafely|period\/remain)\//.test(url) || /\/qwhdhub\/api\/diySaturdayGame\//.test(url)) cmccOnRequestBody();
+        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/(task\/(insertSignRecord|getTaskList|getTaskSignInfo|visit)|lottery\/)|\/qwhdhub\/giveprize\/award/.test(url) || /\/qwhdhub\/diyLottery\/(lotterySafely|period\/remain)\//.test(url) || /\/qwhdhub\/api\/diySaturdayGame\//.test(url)) cmccOnRequestBody();
         else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
     }
 }
 
 if (typeof $request === "undefined" && typeof $response === "undefined") {
-    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true, satGame: true, weekendDraw: true };
+    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true, satGame: true, weekendDraw: true, welfare: true };
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
-        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], mode: $argument[9] } : $argument;
+        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], arg20: $argument[9], mode: $argument[10] } : $argument;
+        if (__a.mode === undefined && typeof __a.arg20 === "string") { __a.mode = __a.arg20; __a.arg20 = undefined; } // v2.4.2 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg19 === "string") { __a.mode = __a.arg19; __a.arg19 = undefined; } // v2.4.0 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg17 === "string") { __a.mode = __a.arg17; __a.arg17 = undefined; } // v2.3.9 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg15 === "string") { __a.mode = __a.arg15; __a.arg15 = undefined; } // 更旧版插件 argument 兼容
@@ -3087,6 +3161,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.lxword = __on(__a.arg15, true);
         __opts.lxwelfare = __on(__a.arg17, true);
         __opts.satGame = __on(__a.arg19, true);
+        __opts.welfare = __on(__a.arg20, true);
         __opts.weekendDraw = __opts.games;
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame: __opts.satGame, weekendDraw: __opts.weekendDraw }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
