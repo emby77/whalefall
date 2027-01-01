@@ -1,7 +1,8 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.4.0
+// 中国移动签到 Loon 版（多账号，含分身）v2.4.1
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
-// 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）。
+// 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
+// 周六游戏中心/周日追剧幸运抽奖机另需进各自抽奖页一次抓 componentId（见 diyAutoDraw）。
 
 if (typeof $prefs === "undefined" && typeof $persistentStore !== "undefined") {
   var $prefs = {
@@ -454,6 +455,46 @@ function cmccOnRequestBody() {
     var headers = ($request && $request.headers) || {};
     if (/h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url)) {
         lxChatCapture(url, headers, body);
+        return;
+    }
+    if (/\/qwhdhub\/diyLottery\/(lotterySafely|period\/remain)\//.test(url) || /\/qwhdhub\/api\/diySaturdayGame\//.test(url)) {
+        // 周六游戏中心/周日幸运抽奖机抓参：抽奖提交 GET diyLottery/lotterySafely/<componentId>，
+        // 查剩余 POST diyLottery/period/remain/<componentId> {} -> data{remain,remainGameVal}；
+        // diySaturdayGame/* 为周六游戏中心接口。componentId 按 Referer 活动页区分存，
+        // 分不清时存列表，定时任务优先用抓到的、其次用 GAME_ACTS 默认值。
+        var diyPatch = { diyAt: Date.now() };
+        var diyCk = cmccHeader(headers, "cookie");
+        if (diyCk) {
+            diyPatch.diyCookie = diyCk;
+            var diyM = /(?:^|;\s*)QWHD_SESSION_TOKEN=([^;]+)/.exec(diyCk);
+            if (diyM) { diyPatch.h5Token = diyM[1]; diyPatch.h5At = Date.now(); diyPatch.h5Cookie = diyCk; }
+        }
+        var diyRef = cmccHeader(headers, "referer");
+        if (diyRef) diyPatch.diyReferer = diyRef;
+        var diyUa = cmccHeader(headers, "user-agent");
+        if (diyUa) diyPatch.h5Ua = diyUa;
+        var isSatGame = /\/qwhdhub\/api\/diySaturdayGame\//.test(url);
+        var compM = /\/qwhdhub\/diyLottery\/(?:lotterySafely|period\/remain)\/([^/?#]+)/.exec(url);
+        var compId = compM ? decodeURIComponent(compM[1]) : "";
+        var refStr = diyRef || "";
+        var kind = "";
+        if (isSatGame || /diy-client\/1126086939/.test(refStr)) kind = "sat";
+        else if (/diy-client\/1126082530/.test(refStr)) kind = "weekend";
+        var cur = cmccLoad();
+        if (compId) {
+            var list = Array.isArray(cur.diyComponents) ? cur.diyComponents.slice() : [];
+            if (list.indexOf(compId) < 0) list.push(compId);
+            diyPatch.diyComponents = list.slice(-10);
+            diyPatch.diyLastComponent = compId;
+            if (kind === "sat") diyPatch.satGameComponent = compId;
+            else if (kind === "weekend") diyPatch.weekendComponent = compId;
+        }
+        if (kind === "sat" && /\/qwhdhub\/diy-client\//.test(refStr)) diyPatch.satGameEntry = refStr;
+        if (kind === "weekend" && /\/qwhdhub\/diy-client\//.test(refStr)) diyPatch.weekendEntry = refStr;
+        var hadSat = !!(cur.satGameComponent || cur.diyCookie);
+        cmccUpdate(diyPatch);
+        cmccLearnParams(url, diyRef);
+        if ((kind === "sat" || compId) && !hadSat) cmccCaptureNotify("周六游戏中心参数已获取，周六自动抽奖");
         return;
     }
     if (/\/qwhdhub\/api\/diyLxRedPacket\//.test(url)) {
@@ -1215,12 +1256,12 @@ var GAME_ACTS = [
       signDo: ["POST", "/qwhdhub/api/diySaturdayGame/clockIn"], signQuery: ["POST", "/qwhdhub/api/diySaturdayGame/getClockInStatus"],
       signed: function (d) { return !!d.signed || /已签到/.test(d.message || ""); },
       taskComponent: "50HQAg0-9YaSW4St7MDT",
-      lottery: { component: "50HQAg0-9YaSW4St7MDT", walletKey: "remainGameVal", cost: 10, countKey: "remain", weekday: 6, startHour: 12, label: "游戏币", stopOnMiss: false } },
+      lottery: { kind: "sat", component: "50HQAg0-9YaSW4St7MDT", walletKey: "remainGameVal", cost: 10, countKey: "remain", weekday: 6, startHour: 12, label: "游戏币", stopOnMiss: false } },
     { name: "追剧领福利", entry: CMCC_BASE + "/qwhdhub/diy-client/1126082530?A_C_CODE=10hep1ZhkL&channelId=P00000119581",
       signDo: ["GET", "/qwhdhub/api/diyVideoDayRedesign/sign/doSign"], signQuery: ["GET", "/qwhdhub/api/diyVideoDayRedesign/sign/querySignStatus"],
       signed: function (d) { return d.todaySignFlag === "1"; },
       taskComponent: "4EC96l0-9btuobajC9Yu", videoDay: true,
-      lottery: { component: "4EC96l0-9btuobajC9Yu", walletKey: "remain", cost: 1, countKey: null, weekday: 7, label: "次数", stopOnMiss: false } },
+      lottery: { kind: "weekend", component: "4EC96l0-9btuobajC9Yu", walletKey: "remain", cost: 1, countKey: null, weekday: 7, label: "次数", stopOnMiss: false } },
     { name: "玩游戏抽话费", entry: CMCC_BASE + "/qwhdhub/diy-client/1126090514?A_C_CODE=aEvxYYAV3C&channelId=P00000119581",
       signDo: null, taskComponent: "7M6vIq0-TFMj5T-ZGjks" }
 ];
@@ -1244,30 +1285,108 @@ async function runDiyTasks(st, sess, component) {
     return "代币任务待办" + todo.length + ",完成" + done;
 }
 
-async function runLottery(st, sess, cfg) {
-    var rem = await wedApi(st, sess, "POST", CMCC_BASE + "/qwhdhub/diyLottery/period/remain/" + cfg.component, {});
-    if (rem.code !== "SUCCESS") return "抽奖[" + cfg.label + "]余额失败:" + rem.code + " " + (rem.msg || "");
-    var d = rem.data || {};
-    var wallet = parseInt(d[cfg.walletKey], 10) || 0;
-    var n = Math.floor(wallet / cfg.cost);
-    if (cfg.countKey && d[cfg.countKey] != null) n = Math.min(n, parseInt(d[cfg.countKey], 10) || 0);
-    var head = "抽奖[" + cfg.label + "]余额" + wallet + "→可抽" + n + "次";
-    if (n <= 0) return head;
+function diyPrizeName(won) {
+    if (!won || typeof won !== "object") return "";
+    var keys = ["prizeName", "name", "shortName", "prizeTitle", "title", "awardName", "giftName", "rewardName", "couponName"];
+    for (var i = 0; i < keys.length; i++) {
+        var v = won[keys[i]];
+        if (typeof v === "string" && v && v !== won.activityName) return v;
+    }
+    var nest = ["prize", "award", "gift", "reward", "prizeInfo", "coupon"];
+    for (var j = 0; j < nest.length; j++) {
+        var n = diyPrizeName(won[nest[j]]);
+        if (n) return n;
+    }
+    return "";
+}
+
+async function diyRemain(st, sess, componentId) {
+    // POST period/remain/<componentId> {} -> data{remain:剩余次数, remainGameVal:游戏币, winRemain}
+    var r = await wedApi(st, sess, "POST", CMCC_BASE + "/qwhdhub/diyLottery/period/remain/" + componentId, {});
+    if (!r || r.code !== "SUCCESS") return { ok: false, code: (r && r.code) || "", msg: (r && r.msg) || "" };
+    var d = Array.isArray(r.data) ? (r.data[0] || {}) : (r.data || {});
+    var remain = d.remain == null ? null : parseInt(d.remain, 10);
+    var gameVal = d.remainGameVal == null ? null : parseInt(d.remainGameVal, 10);
+    return { ok: true, remain: isNaN(remain) ? null : remain, gameVal: isNaN(gameVal) ? null : gameVal, raw: d };
+}
+
+// 自动抽奖：每抽前复查 remain（未知/0 不抽），上限 maxDraws（默认30）；
+// 游戏中心每抽耗10游戏币，remainGameVal 已知且<10 时停。reportOnly 只汇报不消耗。
+async function diyAutoDraw(st, sess, componentId, label, opts) {
+    opts = opts || {};
+    var maxDraws = Math.min(parseInt(opts.maxDraws, 10) || 30, 30);
+    var cost = parseInt(opts.cost, 10) || 0;
+    var head = label + "抽奖";
+    if (!componentId) return head + ":尚未抓参，请进抽奖页一次";
+    var first = await diyRemain(st, sess, componentId);
+    if (!first.ok) return head + "余额失败:" + first.code + " " + first.msg;
+    if (first.remain == null) return head + ":剩余次数未知，不抽";
+    var bal = "剩余" + first.remain + "次" + (first.gameVal != null ? "/游戏币" + first.gameVal : "");
+    if (opts.reportOnly) return head + bal + (opts.reportNote ? "，" + opts.reportNote : "");
+    if (first.remain <= 0) return head + bal + "，不抽";
+    var prizes = [], stopMsg = "", last = first;
+    for (var i = 0; i < maxDraws; i++) {
+        var cur = i === 0 ? first : await diyRemain(st, sess, componentId);
+        if (!cur.ok) { stopMsg = "复查余额失败:" + cur.code + " " + cur.msg; break; }
+        last = cur;
+        if (cur.remain == null || cur.remain <= 0) break;
+        if (cost > 0 && cur.gameVal != null && cur.gameVal < cost) { stopMsg = "游戏币不足" + cost; break; }
+        var r = await wedApi(st, sess, "GET", CMCC_BASE + "/qwhdhub/diyLottery/lotterySafely/" + componentId);
+        var won = r && Array.isArray(r.data) ? r.data[0] : (r && r.data && typeof r.data === "object" ? r.data : null);
+        if (r && r.code === "SUCCESS") {
+            prizes.push(diyPrizeName(won) || "已抽奖(奖品未识别)");
+            cmccLog(head + "第" + prizes.length + "抽:" + prizes[prizes.length - 1]);
+        } else if (r && (r.code === "NOT_WON" || r.code === "NO_WON")) {
+            prizes.push("未中奖");
+            if (opts.stopOnMiss) break;
+        } else {
+            stopMsg = "失败(" + ((r && r.code) || "") + " " + ((r && r.msg) || "") + ")";
+            break;
+        }
+        if (i < maxDraws - 1) await cmccSleep(1000 + Math.random() * 1000);
+    }
+    try { last = await diyRemain(st, sess, componentId); } catch (e) {}
+    var tail = last && last.ok && last.remain != null
+        ? "，剩余" + last.remain + "次" + (last.gameVal != null ? "/游戏币" + last.gameVal : "") : "";
+    return head + "抽" + prizes.length + "次" + (prizes.length ? ":" + prizes.join("/") : "") + tail + (stopMsg ? "，" + stopMsg : "");
+}
+
+async function runLottery(st, sess, cfg, drawOpts) {
+    drawOpts = drawOpts || {};
+    // 优先用抓参存下的 componentId（活动换期自动跟），没有才用 GAME_ACTS 默认值。
+    var componentId = (cfg.kind === "sat" ? st.satGameComponent : cfg.kind === "weekend" ? st.weekendComponent : "") || cfg.component;
+    var label = cfg.kind === "sat" ? "周六游戏中心" : cfg.kind === "weekend" ? "周日幸运抽奖机" : "抽奖[" + cfg.label + "]";
+    if (sess && sess.cookie) { st.diyCookie = sess.cookie; if (sess.referer) st.diyReferer = sess.referer; cmccSave(st); }
     var now = new Date(Date.now() + 8 * 3600 * 1000);
     var isoDay = now.getUTCDay() === 0 ? 7 : now.getUTCDay();
-    if ((cfg.weekday && isoDay !== cfg.weekday) || (cfg.startHour && now.getUTCHours() < cfg.startHour)) {
-        return head + ";未到窗口(周" + cfg.weekday + (cfg.startHour ? " " + cfg.startHour + ":00起" : "") + "),不消耗";
-    }
-    var results = [];
-    for (var i = 0; i < n; i++) {
-        var r = await wedApi(st, sess, "GET", CMCC_BASE + "/qwhdhub/diyLottery/lotterySafely/" + cfg.component);
-        var won = r.code === "SUCCESS" && Array.isArray(r.data) ? r.data[0] : null;
-        if (won) results.push(String(won.prizeName || "?"));
-        else if (r.code === "SUCCESS" || r.code === "NOT_WON" || r.code === "NO_WON") { results.push("未中奖"); if (cfg.stopOnMiss) break; }
-        else { results.push("失败(" + r.code + " " + (r.msg || "") + ")"); break; }
-        await cmccSleep(1200 + Math.random() * 1600);
-    }
-    return head + ",已抽" + results.length + "次:" + results.join("/");
+    var inWindow = (!cfg.weekday || isoDay === cfg.weekday) && (!cfg.startHour || now.getUTCHours() >= cfg.startHour);
+    // draw 定时只抽当天对应活动（周六=游戏中心、周日=幸运抽奖机），其余只汇报剩余；
+    // 非窗口时段同样只汇报、不消耗（幸运抽奖机周日限时开放、周一清零）。
+    var reportOnly = !inWindow || (drawOpts.drawOnly && cfg.weekday && isoDay !== cfg.weekday);
+    return await diyAutoDraw(st, sess, componentId, label, {
+        maxDraws: 30, cost: cfg.kind === "sat" ? (cfg.cost || 10) : 0,
+        stopOnMiss: cfg.stopOnMiss, reportOnly: reportOnly,
+        reportNote: reportOnly ? "未到窗口(周" + cfg.weekday + (cfg.startHour ? " " + cfg.startHour + ":00起" : "") + ")，不消耗" : ""
+    });
+}
+
+// 签到模式轻量汇报：只用抓参存下的会话查剩余，不换票、不消耗；周六窗口内由 draw 定时抽。
+async function diyRemainReport(st) {
+    if (!st.diyCookie && !st.satGameComponent && !st.weekendComponent) return "";
+    var sess = { cookie: st.diyCookie || st.h5Cookie || "", referer: st.diyReferer || "" };
+    if (!sess.cookie) return "";
+    var parts = [];
+    var satId = st.satGameComponent || (GAME_ACTS[0].lottery || {}).component;
+    var wkId = st.weekendComponent || (GAME_ACTS[1].lottery || {}).component;
+    try {
+        var a = await diyRemain(st, sess, satId);
+        if (a.ok && a.remain != null) parts.push("周六游戏中心剩余" + a.remain + "次" + (a.gameVal != null ? "/游戏币" + a.gameVal : ""));
+    } catch (e) {}
+    try {
+        var b = await diyRemain(st, sess, wkId);
+        if (b.ok && b.remain != null) parts.push("周日幸运抽奖机剩余" + b.remain + "次");
+    } catch (e) {}
+    return parts.join("，");
 }
 
 async function runVideoDay(st, sess) {
@@ -1320,7 +1439,8 @@ async function runVideoDay(st, sess) {
     return "视频任务" + (okCount ? "完成" + okCount + "次:" : "") + results.join(";");
 }
 
-async function runGames(st) {
+async function runGames(st, opts) {
+    opts = opts || {};
     var lines = [];
     for (var i = 0; i < GAME_ACTS.length; i++) {
         var act = GAME_ACTS[i];
@@ -1336,7 +1456,12 @@ async function runGames(st) {
             }
             if (act.taskComponent) lines.push(act.name + " " + await runDiyTasks(st, sess, act.taskComponent));
             if (act.videoDay) lines.push(act.name + " " + await runVideoDay(st, sess));
-            if (act.lottery) lines.push(act.name + " " + await runLottery(st, sess, act.lottery));
+            if (act.lottery) {
+                var kind = act.lottery.kind;
+                if (kind === "sat" && opts.satGame === false) lines.push(act.name + "抽奖:开关已关");
+                else if (kind === "weekend" && opts.weekendDraw === false) lines.push(act.name + "抽奖:周末拓展开关已关");
+                else lines.push(act.name + " " + await runLottery(st, sess, act.lottery, opts));
+            }
         } catch (e) {
             lines.push(act.name + ":失败 " + cmccError(e));
         }
@@ -2876,7 +3001,7 @@ async function cmccRunOne(opts) {
         catch (e) { sections.push("周三充值日失败：" + cmccError(e)); }
     }
     if (opts.games) {
-        try { sections.push((await runGames(cmccLoad())).join("，")); }
+        try { sections.push((await runGames(cmccLoad(), opts)).join("，")); }
         catch (e) { sections.push("周末拓展失败：" + cmccError(e)); }
     }
     if (opts.aiTasks) {
@@ -2888,6 +3013,9 @@ async function cmccRunOne(opts) {
     if (opts.seed) {
         try { sections.push("AI豆苗：" + await seedRunOne()); }
         catch (e) { sections.push("AI豆苗失败：" + cmccError(e)); }
+    }
+    if (!opts.drawOnly && opts.satGame !== false) {
+        try { var diyRep = await diyRemainReport(cmccLoad()); if (diyRep) sections.push(diyRep); } catch (e) {}
     }
     if (opts.lxword && !opts.drawOnly) {
         try { sections.push((await runLxWord(cmccLoad())).join("，")); }
@@ -2928,16 +3056,17 @@ function cmccRewrite() {
     }
     if (typeof $request !== "undefined" && $request) {
         var url = $request.url || "";
-        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/task\/(insertSignRecord|getTaskList)/.test(url)) cmccOnRequestBody();
+        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url) || /\/qwhdhub\/api\/diyLxRedPacket\//.test(url) || /h\.app\.coc\.10086\.cn\/lingxi\/api\/v1\/chat/.test(url) || /\/qwhdhub\/api\/diyLxWelfareOfficer\//.test(url) || /dev\.coc\.10086\.cn\/coc3\/coc3-market-activity\/cmpp-manage\/task\/(insertSignRecord|getTaskList)/.test(url) || /\/qwhdhub\/diyLottery\/(lotterySafely|period\/remain)\//.test(url) || /\/qwhdhub\/api\/diySaturdayGame\//.test(url)) cmccOnRequestBody();
         else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
     }
 }
 
 if (typeof $request === "undefined" && typeof $response === "undefined") {
-    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true };
+    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true, satGame: true, weekendDraw: true };
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
-        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], mode: $argument[8] } : $argument;
+        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], mode: $argument[9] } : $argument;
+        if (__a.mode === undefined && typeof __a.arg19 === "string") { __a.mode = __a.arg19; __a.arg19 = undefined; } // v2.4.0 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg17 === "string") { __a.mode = __a.arg17; __a.arg17 = undefined; } // v2.3.9 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg15 === "string") { __a.mode = __a.arg15; __a.arg15 = undefined; } // 更旧版插件 argument 兼容
         __opts.wed = __on(__a.arg4, true);
@@ -2948,7 +3077,9 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.seckill = __on(__a.arg9, false);
         __opts.lxword = __on(__a.arg15, true);
         __opts.lxwelfare = __on(__a.arg17, true);
-        if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true }; }
+        __opts.satGame = __on(__a.arg19, true);
+        __opts.weekendDraw = __opts.games;
+        if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame: __opts.satGame, weekendDraw: __opts.weekendDraw }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
         if (__a.mode === 'lxwelfare') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true }; }
@@ -2958,7 +3089,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false };
         else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
         else if (__mode === "games") __opts = { wed: false, games: true };
-        else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true };
+        else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame:true, weekendDraw:true };
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
         else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
         else if (__mode === "lxwelfare") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true };
