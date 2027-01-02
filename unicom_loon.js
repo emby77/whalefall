@@ -1,4 +1,4 @@
-// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.6
+// 中国联通签到+活动 —— Loon 多账号脚本 v1.2.0
 // 来源: 上游 xiaotaiye88/qx-jd-scripts unicom10010.js（签到/月签/任务/通通乡村/onLine续期）
 //       aliezencore/qingLongScripts china-unicom/chinaUnicom.py v1.0.5（天天领现金/联通祝福/权益超市/话费券）
 //       KevinMX/AutoSignMachine（签到加流量 addFlow stepflag）
@@ -201,7 +201,7 @@ function cloudHmacHex(key, msg) { // 源 build_signature_headers_cloud: HMAC-SHA
   return outer.map(function (x) { return (x < 16 ? "0" : "") + x.toString(16); }).join("");
 }
 
-async function cloudTask(acct, lines) {
+async function cloudTask(acct, lines, opts) {
   var st = { ticket: "", userToken: "", userticket: "", jeaId: "", secretKey: "", uploaded: 0, knownIds: {}, initialAvail: null, avail: null, todayEarn: null, provinceCode: "", provinceName: "", lotteryTimes: null };
   var parts = [], prizes = [];
   var mobile = (/^1\d{10}$/.test(acct.id || "") ? acct.id : "") || ckVal(acct.cookie || "", "c_mobile") || "";
@@ -690,6 +690,44 @@ async function cloudTask(acct, lines) {
     for (var i = 0; i < 3; i++) { try { await postJson(CLOUD_URLS.vote, { activityId: "MjQ=", id: ypidList[Math.floor(Math.random() * ypidList.length)] }, headers); } catch (e) { note("投票失败 " + e); } await sleep(1000); }
   }
 
+
+  // ---- 云盘乘风破浪/披荆斩棘2026 (yang7758258 unicom_cmf.py 包装器移植; 原 lt_cmf2026.py 未公开) ----
+  // 环节: 激活->第一关选角色 moveFile2Person(延迟轮询 levelProgress)->第二关每日打卡+15浪花值
+  //       ->第三关芒果AI视频->抽奖; hangValue/userInfo 挂机值/排名只读。活动截止 2026-10-31。
+  async function cmfTask() {
+    if (opts && opts.cmf === false) return;
+    if (Date.now() > new Date("2026-10-31T23:59:59+08:00").getTime()) { parts.push("乘风破浪2026:活动已结束(2026-10-31截止)"); return; }
+    if (!st.userToken) return;
+    var base = "https://panservice.mail.wo.cn/activity";
+    async function actGet(path, qs) { var h = activityHeaders(""); h["requestTime"] = String(Date.now()); return await getJson(base + path + (qs ? "?" + qs : ""), h); }
+    async function actPost(path, payload) { var h = activityHeaders(""); h["requestTime"] = String(Date.now()); h["Content-Type"] = "application/json";
+      var r = await postJson(base + path, payload || {}, h);
+      if (r && r.meta && String(r.meta.code) === "92000014") { note("乘风破浪云盘token失效,重登重试"); var t = await getNativeTicket(); if (t && await dispatcherLogin(t)) { h = activityHeaders(""); h["requestTime"] = String(Date.now()); h["Content-Type"] = "application/json"; r = await postJson(base + path, payload || {}, h); } }
+      return r; }
+    try {
+      var status = await actGet("/checkActivityStatus", "");
+      if (status && status.result && String(status.result.state) !== "1") { parts.push("乘风破浪2026:活动未开启/已结束"); return; }
+      var lvRes = await actPost("/levelProgress", {});
+      var lv = parseInt((lvRes && lvRes.result && (lvRes.result.maxPassLevel || lvRes.result.level)) || 0, 10) || 0;
+      if (lv < 1) {
+        var sel = await actPost("/moveFile2Person", {});
+        if (sel && sel.meta && String(sel.meta.code) === "200") {
+          for (var i = 0; i < 6 && lv < 1; i++) { await sleep(3000); lvRes = await actPost("/levelProgress", {}); lv = parseInt((lvRes && lvRes.result && (lvRes.result.maxPassLevel || lvRes.result.level)) || 0, 10) || 0; }
+        }
+        parts.push("乘风破浪选角色:" + (lv >= 1 ? "已过第一关" : "未确认"));
+      }
+      var ci = await actPost("/checkin", {});
+      if (ci && ci.meta && String(ci.meta.code) === "200") parts.push("乘风破浪打卡:+15浪花值");
+      else if (ci) note("乘风破浪打卡 " + JSON.stringify(ci).slice(0, 140));
+      var hang = null;
+      for (var k = 0; k < 3 && !hang; k++) { var hr = await actPost("/hangValue/userInfo", {}); if (hr && hr.result) hang = hr.result; else await sleep(3000); }
+      if (hang) parts.push("挂机值" + (hang.hangValue || hang.value || "") + (hang.rank ? " 排名" + hang.rank : ""));
+      var times = await actGet("/lottery/lottery-times", "");
+      var count = drawCountOf(times);
+      while (count > 0) { var d = await actPost("/lottery", {}); var prize = d && d.result && (d.result.prizeName || d.result.name); if (prize) { parts.push("乘风破浪抽奖:" + prize); prizes.push("乘风破浪:" + prize); } else break; count--; await sleep(1500); }
+    } catch (e) { note("乘风破浪异常 " + e); }
+  }
+
   // ---- 主流程 (源 ltyp_task) ----
   try {
     var ticket = await getNativeTicket();
@@ -709,6 +747,7 @@ async function cloudTask(acct, lines) {
     }
     await sleep(2000);
     await drawLottery();
+    await cmfTask();
     await vote();
     await sleep(2000);
     await cleanDuplicates();
@@ -1467,7 +1506,7 @@ async function woreadTask(acct,lines){
 
 
 // ---- 入口 ----
-function parseOpts(){var o={sign:true,tt:true,cash:true,wocare:true,market:true,grab:false,cloud:true,security:true,aiting:true,wostore:true,regional:true,woread:false};try{if(typeof $argument!=="undefined"&&Array.isArray($argument)){var keys=["sign","tt","cash","wocare","market","grab","cloud","security","aiting","wostore","regional","woread"];keys.forEach(function(k,i){if($argument[i]!==undefined)o[k]=$argument[i]===true||$argument[i]==="true";});}}catch(e){}return o;}
+function parseOpts(){var o={sign:true,tt:true,cash:true,wocare:true,market:true,grab:false,cloud:true,security:true,aiting:true,wostore:true,regional:true,woread:false,cmf:true};try{if(typeof $argument!=="undefined"&&Array.isArray($argument)){var keys=["sign","tt","cash","wocare","market","grab","cloud","security","aiting","wostore","regional","woread","cmf"];keys.forEach(function(k,i){if($argument[i]!==undefined)o[k]=$argument[i]===true||$argument[i]==="true";});}}catch(e){}return o;}
 async function runOne(acct,opts){var lines=[];await refreshOnline(acct);lines.push("账号:"+mask(acctId(acct.cookie)||acct.id));if(!acct.cookie){lines.push("无Cookie，打开联通App抓参");return lines;}
 var ok=true;
 if(opts.sign){try{ok=await signFlow(acct,lines);}catch(e){lines.push("签到异常:"+e);ok=false;}if(ok){try{await monthSign(acct,lines);}catch(e){lines.push("月签礼异常:"+e);}try{await dailyTasks(acct,lines);}catch(e){lines.push("签到任务异常:"+e);}try{await addFlow(acct,lines);}catch(e){}if(opts.grab)try{await grabCoupon(acct,lines);}catch(e){lines.push("话费券兑换异常:"+e);}}}
@@ -1479,7 +1518,7 @@ if(opts.woread)try{await woreadTask(acct,lines);}catch(e){lines.push("联通阅�
 if(opts.woread&&opts.aiting)await sleep(120000);
 if(opts.aiting)try{await aitingTask(acct,lines);}catch(e){lines.push("联通爱听:"+e);}
 if(opts.security)try{await securityTask(acct,lines);}catch(e){lines.push("安全管家:"+e);}
-if(opts.cloud)try{await cloudTask(acct,lines);}catch(e){lines.push("联通云盘:"+e);}
+if(opts.cloud)try{await cloudTask(acct,lines,opts);}catch(e){lines.push("联通云盘:"+e);}
 if(opts.wostore)try{await wostoreTask(acct,lines);}catch(e){lines.push("沃云手机:"+e);}
 if(opts.regional)try{await regionalTask(acct,lines);}catch(e){lines.push("区域专区:"+e);}
 return lines;}

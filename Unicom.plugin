@@ -1,5 +1,5 @@
 #!name = 中国联通签到
-#!desc = 联通签到+月签+通通乡村+天天领现金+联通祝福+权益超市+云盘+安全管家+爱听+沃云手机，多账号，打开联通App一次抓参，每天08:15运行。
+#!desc = 联通签到+月签+通通乡村+天天领现金+联通祝福+权益超市+云盘+安全管家+爱听+沃云手机，多账号，含云盘乘风破浪2026，打开联通App一次抓参，每天08:15运行。
 #!author = Whale Fall（原作者 xiaotaiye88 / aliezencore 青龙版）
 #!homepage = https://github.com/emby77/whalefall
 #!tag = 签到,中国联通
@@ -21,12 +21,13 @@ arg12 = switch,true,tag=联通爱听
 arg13 = switch,true,tag=沃云手机
 arg14 = switch,true,tag=区域专区
 arg15 = switch,false,tag=联通阅读
+arg16 = switch,true,tag=云盘乘风破浪2026
 
 [Script]
-http-request ^https?:\/\/(loginxx|m\.client)\.10010\.com\/mobileService\/onLine\.htm script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.6, requires-body=true, timeout=60, tag=联通抓参-续期凭证, enable={arg2}
-http-request ^https?:\/\/(activity|act|m\.client)\.10010\.com\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.6, requires-body=false, timeout=60, tag=联通抓参-活动, enable={arg2}
-http-request ^https?:\/\/uphone\.wo-adv\.cn\/bucp\/servers\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.6, requires-body=false, timeout=60, tag=联通抓参-沃云手机, enable={arg2}
-cron {arg3} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.6, timeout=1800, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},{arg10},{arg11},{arg12},{arg13},{arg14},{arg15}], tag=中国联通签到, enable={arg1}
+http-request ^https?:\/\/(loginxx|m\.client)\.10010\.com\/mobileService\/onLine\.htm script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.2.0, requires-body=true, timeout=60, tag=联通抓参-续期凭证, enable={arg2}
+http-request ^https?:\/\/(activity|act|m\.client)\.10010\.com\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.2.0, requires-body=false, timeout=60, tag=联通抓参-活动, enable={arg2}
+http-request ^https?:\/\/uphone\.wo-adv\.cn\/bucp\/servers\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.2.0, requires-body=false, timeout=60, tag=联通抓参-沃云手机, enable={arg2}
+cron {arg3} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.2.0, timeout=1800, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},{arg10},{arg11},{arg12},{arg13},{arg14},{arg15},{arg16}], tag=中国联通签到, enable={arg1}
 
 [MITM]
 hostname = loginxx.10010.com, m.client.10010.com, activity.10010.com, act.10010.com, wocare.unisk.cn, bol.wo.cn, uphone.wo-adv.cn
