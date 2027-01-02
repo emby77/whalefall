@@ -2641,10 +2641,11 @@ async function secRunOne() {
 //   POST /qwhdhub/api/diyLxRedPacket/diyLottery/queryHisWinRecord {}
 //     返回 {code:"SUCCESS", data:[]}（中奖记录列表）
 //   活动页 GET /qwhdhub/diy-client/1126037461（会话失效时 SSO 换票入口）
-// TODO(未验证)：真正的「输口令抢券」提交接口尚未抓到——活动未开场时页面不发该请求。
-// 需在开抢时刻（如 1月5日 10:00）手动抢一次并抓包，确认提交接口的路径/请求体
-// （口令字段名、是否带 componentId/资格票据）后，在 lxGrabAttempt 里补上提交动作；
-// 在此之前开场后只轮询 queryLxWord 并通知返回内容，不伪造抢券请求。
+// 抢券提交（2027-01-02 扒活动配置规则确认）：周二/四 10:00-23:59 在灵犀对话
+// 输入正确口令即抢红包（提前资格 09:50），无独立 HTTP 提交接口；猜口令赢抢先
+// 在非周二/四发「猜口令赢抢先」拿线索，猜对得提前资格，每日限猜 1 次。
+// 注意：口令只认 queryLxWord 开场返回/显式「口令是X」抓参，防误提取活动名
+// （曾误存「周六游戏日」并消耗三号当日猜次，2027-01-02）。
 var LX_API = CMCC_BASE + "/qwhdhub/api/diyLxRedPacket/diyLottery";
 var LX_ENTRY = CMCC_BASE + "/qwhdhub/diy-client/1126037461";
 
@@ -2682,7 +2683,7 @@ function lxCleanWord(text) {
     if (/^\d+$/.test(w)) return "";
     if (/\d{1,2}月|\d{1,2}日|\d{1,2}:\d{2}|提前入场|开抢|下期|资格|红包|充值券|成功|失败/.test(w)) return "";
     if (/^(SUCCESS|HAVE_NEW_OUT_TIME|CAN_ADVANCE|true|false|null)$/i.test(w)) return "";
-    if (/灵犀/.test(w)) return "";
+    if (/灵犀|周[一二三四五六日天]|游戏日|爱购日|追剧|福利官|猜口令|抢先|视频日/.test(w)) return "";
     return w;
 }
 
@@ -2690,8 +2691,6 @@ function lxWordFromText(text) {
     var t = String(text || "");
     var m = /口令(?:是|为)?\s*[:：]?\s*【?([^【】\s，。！!？?；;]{2,20})】?/.exec(t);
     if (m) { var w = lxCleanWord(m[1]); if (w) return w; }
-    var re = /【([^【】]{2,20})】/g, mm;
-    while ((mm = re.exec(t))) { var w2 = lxCleanWord(mm[1]); if (w2) return w2; }
     return "";
 }
 
@@ -2782,8 +2781,8 @@ function lxChatCapture(url, headers, body) {
         var hit = lxFindMsgField(obj, [], 0, null);
         if (hit) {
             patch.lxChatMsgPath = JSON.stringify(hit.path);
-            var w = lxWordFromText(hit.value);
-            if (w) { patch.lxWord = w; patch.lxWordAt = Date.now(); }
+            var w = /口令是/.test(hit.value) ? lxWordFromText(hit.value) : "";
+            if (w) { patch.lxWord = w; patch.lxWordAt = Date.now(); patch.lxWordOk = true; }
         }
     }
     // 非 JSON 请求体：只存原文，自动发送时尝试替换「口令是…」片段，替换不了会通知。
@@ -2801,16 +2800,57 @@ function lxSetPath(o, path, value) {
     return true;
 }
 
+
+function lxChatTexts(body) {
+    var reply = String(body || "").replace(/https:[^"\\ ]+/g, "<url>");
+    var texts = [], re = /"(?:content|text|msg|answer|reply)"\s*:\s*"([^"]{2,400})"/g, m;
+    while ((m = re.exec(reply)) && texts.length < 10) {
+        var t = m[1].replace(/\\n/g, " ").trim();
+        if (t && t !== "ok" && !/内容由AI生成/.test(t)) texts.push(t);
+    }
+    return texts;
+}
+function lxBjWeekday() { return new Date(Date.now() + 8 * 3600 * 1000).getUTCDay(); } // 0周日..6周六
+function lxBjDateStr() { var d = new Date(Date.now() + 8 * 3600 * 1000); return d.getUTCFullYear() + "-" + (d.getUTCMonth() + 1) + "-" + d.getUTCDate(); }
+
+// 猜口令赢抢先（规则实测 2027-01-02）：非周二/四在灵犀对话发「猜口令赢抢先」
+// 拿线索猜下期口令，猜对得下个活动日 09:50 提前资格，每日限猜 1 次。
+// 脚本每日自动发一次拿线索存档并推送线索原文；已锁定资格则标记。
+async function lxGuessFlow(st) {
+    var wd = lxBjWeekday();
+    if (wd === 2 || wd === 4) return ["灵犀口令:今日活动日，等开抢输口令"];
+    var today = lxBjDateStr();
+    if (st.lxGuessDate === today) {
+        return ["灵犀口令:今日猜口令已参与" + (st.lxClue ? "，线索【" + st.lxClue + "】" : "")];
+    }
+    var chat = await lxChatSend(st, "猜口令赢抢先");
+    if (chat.err) return ["灵犀口令:猜口令发送失败 " + chat.err];
+    var texts = lxChatTexts(chat.body);
+    var joined = texts.join(" ");
+    st.lxGuessDate = today;
+    if (/已锁定|抢先资格|提前.*资格/.test(joined) && !/没有猜中|未猜中/.test(joined)) {
+        st.lxSentOk = true; cmccSave(st);
+        return ["灵犀口令:已锁定下期提前抢券资格"];
+    }
+    var clue = texts.filter(function (t) { return /线索|提示|口令|猜/.test(t); }).join("；") || joined;
+    st.lxClue = clue.slice(0, 200);
+    cmccSave(st);
+    return ["灵犀口令:猜口令线索【" + st.lxClue + "】，猜出口令后发「口令是×××」得提前资格"];
+}
+
 async function lxAutoSend(st) {
     if (!st.lxWord) {
         var all = cmccAll();
         var ks = Object.keys(all);
         for (var i = 0; i < ks.length; i++) {
-            if (ks[i].charAt(0) !== "_" && all[ks[i]] && all[ks[i]].lxWord && lxCleanWord(all[ks[i]].lxWord)) { st.lxWord = all[ks[i]].lxWord; if (!st.lxNext) st.lxNext = all[ks[i]].lxNext || ""; cmccSave(st); break; }
+            if (ks[i].charAt(0) !== "_" && all[ks[i]] && all[ks[i]].lxWord && all[ks[i]].lxWordOk && lxCleanWord(all[ks[i]].lxWord)) { st.lxWord = all[ks[i]].lxWord; st.lxWordOk = true; if (!st.lxNext) st.lxNext = all[ks[i]].lxNext || ""; cmccSave(st); break; }
         }
     }
     var word = lxCleanWord(st.lxWord || "");
-    if (!word) return ["灵犀口令:尚未识别到本期口令，等口令公布后进活动页一次或等定时查询识别"];
+    if (!word || !st.lxWordOk) {
+        if (st.lxWord && !word) { delete st.lxWord; delete st.lxWordOk; cmccSave(st); }
+        return await lxGuessFlow(st);
+    }
     var period = String(st.lxNext || "") + "|" + word;
     if (st.lxSentFor === period) return ["灵犀口令:【" + word + "】已自动发过" + (st.lxSentOk ? "，提前入场资格已确认" : "（未确认资格，如未到账请手动发一次）")];
     var text = "口令是" + word;
@@ -2842,20 +2882,28 @@ function lxAuthLike(r) {
 }
 
 async function lxGrabAttempt(st, sess, first) {
-    // TODO(未验证)：补真正的抢券提交接口（见上方说明，需开抢时刻抓包）。
-    // 现阶段：开场后短轮询 queryLxWord，拿到口令/奖品字段立刻汇报，
-    // 方便到点手动输口令；queryHisWinRecord 由 runLxWord 随后核对是否中奖。
+    // 抢券提交（活动规则 2027-01-02 实测确认）：周二/四 10:00-23:59（提前资格
+    // 09:50）在灵犀对话输入正确口令即抢红包，无独立 HTTP 提交接口，queryLxWord
+    // 只查状态。开场后轮询 queryLxWord 识别口令，识别到立刻对话发「口令是×××」，
+    // 以回复+中奖记录核对。每日至多尝试 5 次，脚本每期只发 1 次防浪费次数。
     var lines = [];
     var r = first;
     for (var i = 0; i < 10; i++) {
+        var word = lxExtractWord(r) || (st.lxWordOk ? lxCleanWord(st.lxWord || "") : "");
         var fields = lxPickFields(r && r.data);
         cmccLog("灵犀口令开场轮询第" + (i + 1) + "发:" + ((r && r.code) || "") + " " + ((r && r.msg) || "") + (fields.length ? " " + fields.join("；") : ""));
-        if (fields.length) {
-            lines.push("灵犀口令:已开场，返回 " + fields.join("；") + "（抢券提交接口待抓包确认，请尽快在App内输口令）");
+        if (word) {
+            var period = lxBjDateStr() + "|" + word;
+            if (st.lxGrabFor === period) { lines.push("灵犀口令:本期已发口令抢券【" + word + "】"); return lines; }
+            var chat = await lxChatSend(st, "口令是" + word);
+            if (chat.err) { lines.push("灵犀口令:抢券发送失败 " + chat.err); return lines; }
+            var texts = lxChatTexts(chat.body);
+            st.lxGrabFor = period; st.lxGrabAt = Date.now(); cmccSave(st);
+            lines.push("灵犀口令:已发口令抢券【" + word + "】" + (texts.length ? "，灵犀回复【" + texts.join("；").slice(0, 200) + "】" : ""));
             return lines;
         }
         if (r && r.success) {
-            lines.push("灵犀口令:已开场(code=" + (r.code || "") + ")，返回无口令/奖品字段，请在App内输口令抢券");
+            lines.push("灵犀口令:已开场(code=" + (r.code || "") + ")，返回无口令字段，请在App内输口令抢券");
             return lines;
         }
         await cmccSleep(1000);
