@@ -3205,60 +3205,72 @@ async function lxChatSend(st, text) {
     }
 }
 
+// 当日活动 channelName（lingxiFloat SDK rn 表实测：周二/三/六/日；一/四/五同规律）
+var LXW_CHANNELS = {
+    MONDAY: "MONDAY_ACTIVITY", TUESDAY: "TUESDAY_ACTIVITY",
+    WEDNESDAY: "WEDNESDAY_ACTIVITY", THURSDAY: "THURSDAY_ACTIVITY",
+    FRIDAY: "FRIDAY_ACTIVITY", SATURDAY: "SATURDAY_ACTIVITY",
+    SUNDAY: "SUNDAY_ACTIVITY"
+};
+
 async function lxwChatClockIn(st, sess) {
-    // 福利官打卡真流程（Ruom 2027-01-02 手动确认）：去打卡进当日活动页 ->
-    // 等待6秒完成浏览 -> 页面给券先领取 -> 返回福利官页 -> 点「立即打卡」
-    // 提交（diyFinishClockIn，接口存在性已实测）-> 复查记录/奖品。
+    // 福利官打卡真流程（2027-01-02 扒 lingxiFloat SDK + 8708 实测打通）：
+    // 灵犀对话拿「去打卡」卡片（lingxi_sign_token）-> 进当日活动页停留6秒 ->
+    // POST diyFinishClockIn?enableSessionTokenTrust=true
+    //   {lxParam: signToken, channelName: 当日活动} -> {code:SUCCESS,data:{status:true}}
+    // 福利官页「立即打卡」只是拉起灵犀，无独立提交接口。
     var chat = await lxChatSend(st, "灵犀福利官");
     if (chat.err) return "对话发送失败(" + chat.err + ")";
     if (/鉴权异常|"code":401/.test(chat.body || "")) return "灵犀对话鉴权过期";
-    var m = /rtnText\\":\\"(https:[^"\\]+)/.exec(chat.body || "") || /rtnText":"(https:[^"]+)/.exec(chat.body || "");
-    if (!m) return "灵犀回复未带打卡入口卡片";
-    var url = m[1].replace(/\\\//g, "/").replace(/\\u0026/g, "&");
+    var urls = (String(chat.body || "").match(/https:[^"\\ ]+/g) || []).map(function (u) {
+        return u.replace(/\\\//g, "/").replace(/\\u0026/g, "&");
+    });
+    var url = "";
+    urls.forEach(function (u) { if (/lingxi_sign_token/.test(u)) url = u; });
+    if (!url) return "灵犀回复未带打卡入口卡片";
     var tokM = /[?&]lingxi_sign_token=([^&]+)/.exec(url);
     var signToken = tokM ? decodeURIComponent(tokM[1]) : "";
-    var compM = /diy-client\/(\d+)/.exec(url);
+    if (!signToken) return "打卡卡片缺 lingxi_sign_token";
     var s2 = await wedEstablish(st, url);
     // 1) 当日活动页停留6秒完成浏览
-    await cmccSleep(6000);
+    await cmccSleep(6500);
     var notes = [];
-    try {
-        var ci = await wedApi(st, s2, "POST", CMCC_BASE + "/qwhdhub/api/diySaturdayGame/clockIn", {});
-        cmccLog("灵犀福利官 当日页clockIn code=" + (ci && ci.code) + " msg=" + ((ci && ci.msg) || ""));
-    } catch (e) {}
-    try { notes.push(await runDiyTasks(st, s2, "50HQAg0-9YaSW4St7MDT")); } catch (e) {}
-    // 2) 页面给券先领取：游戏中心有次数就抽（券自动到账），奖品名记日志
-    try {
-        var dr = await diyAutoDraw(st, s2, "50HQAg0-9YaSW4St7MDT", "福利官当日页", { cost: 10 });
-        cmccLog("灵犀福利官 领券 " + dr);
-        if (/抽[1-9]/.test(dr)) notes.push(dr);
-    } catch (e) {}
-    // 3) 返回福利官页点「立即打卡」提交
-    var sessW = { cookie: sess.cookie, referer: LXW_ENTRY };
-    var variants = [
-        { lingxi_sign_token: signToken },
-        { lingxiSignToken: signToken },
-        { signToken: signToken },
-        { token: signToken },
-        { weekData: lxwTodayKey(), lingxi_sign_token: signToken },
-        {}
-    ];
-    var rec = null;
-    for (var i = 0; i < variants.length; i++) {
-        try {
-            var fr = await wedApi(st, sessW, "POST", LXW_API + "/diyFinishClockIn", variants[i]);
-            cmccLog("灵犀福利官 diyFinishClockIn v" + i + " code=" + (fr && fr.code) + " msg=" + ((fr && fr.msg) || ""));
-        } catch (e) {}
-        rec = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
-        if (rec && rec.todayDone) return notes.length ? ("（" + notes.join("，") + "）") : "";
-        await cmccSleep(1000);
-    }
-    // 4) 再发一次灵犀刷新进度后复查
-    await lxChatSend(st, "灵犀福利官");
-    await cmccSleep(2000);
-    rec = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
+    // 2) 提交打卡
+    var channelName = LXW_CHANNELS[lxwTodayKey()] || "";
+    var fr = await wedApi(st, s2, "POST",
+        LXW_API + "/diyFinishClockIn?enableSessionTokenTrust=true",
+        { lxParam: signToken, channelName: channelName });
+    cmccLog("灵犀福利官 diyFinishClockIn channel=" + channelName +
+        " code=" + (fr && fr.code) + " msg=" + ((fr && fr.msg) || "") +
+        " status=" + (fr && fr.data && fr.data.status));
+    var rec = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
     if (rec && rec.todayDone) return notes.length ? ("（" + notes.join("，") + "）") : "";
-    return "已按去打卡->等6秒->领券->返回立即打卡走完，记录未更新" + (notes.length ? "（" + notes.join("，") + "）" : "");
+    return "打卡提交未确认(code=" + ((fr && fr.code) || "") + " " + ((fr && fr.msg) || "") + ")";
+}
+
+// 档位奖品领取：diyLotterySafely {level,batchFlag}（福利官组件 JS 实测）
+async function lxwClaimTiers(st, sess, rec) {
+    var lines = [];
+    if (!rec) return lines;
+    var prizes = await wedApi(st, sess, "POST", LXW_API + "/diyQueryPrizeList", {});
+    var won = prizes && Array.isArray(prizes.data) ? prizes.data : [];
+    for (var i = 0; i < LXW_TIERS.length; i++) {
+        var t = LXW_TIERS[i];
+        if (rec.count < t.n) continue;
+        var already = won.some(function (w) {
+            return Number(w && (w.level || w.prizeLevel)) === i + 1 ||
+                String((w && (w.name || w.prizeName)) || "").indexOf(t.name.slice(0, 3)) >= 0;
+        });
+        if (already) continue;
+        try {
+            var r = await wedApi(st, sess, "POST", LXW_API + "/diyLotterySafely",
+                { level: i + 1, batchFlag: false });
+            cmccLog("灵犀福利官 领奖 level=" + (i + 1) + " code=" + (r && r.code) +
+                " msg=" + ((r && r.msg) || "") + " data=" + JSON.stringify(r && r.data).slice(0, 200));
+            if (r && r.code === "SUCCESS") lines.push("灵犀福利官领奖:" + t.name);
+        } catch (e) {}
+    }
+    return lines;
 }
 
 async function runLxWelfare(st) {
@@ -3305,6 +3317,7 @@ async function runLxWelfare(st) {
         return rec.count >= t.n ? (t.n + "次✓" + t.name) : (t.n + "次" + t.name + "还差" + (t.n - rec.count) + "天");
     }).join("；");
     lines.push("灵犀福利官:本周已打卡" + rec.count + "天（" + tierText + "）");
+    try { lines = lines.concat(await lxwClaimTiers(st, sess, rec)); } catch (e) {}
     try {
         var prizes = await wedApi(st, sess, "POST", LXW_API + "/diyQueryPrizeList", {});
         var won = prizes && Array.isArray(prizes.data) ? prizes.data : null;
