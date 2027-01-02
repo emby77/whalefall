@@ -29,3 +29,11 @@ cron {arg3} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/
 
 [MITM]
 hostname = loginxx.10010.com, m.client.10010.com, activity.10010.com, act.10010.com, wocare.unisk.cn, bol.wo.cn
+
+[Rule]
+DOMAIN-SUFFIX,10010.com,DIRECT
+DOMAIN-SUFFIX,wo.cn,DIRECT
+DOMAIN-SUFFIX,unisk.cn,DIRECT
+DOMAIN-SUFFIX,wo116114.com,DIRECT
+DOMAIN-SUFFIX,woread.com.cn,DIRECT
+DOMAIN-SUFFIX,wostore.cn,DIRECT
