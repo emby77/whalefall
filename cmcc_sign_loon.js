@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.10
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.11
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -3212,7 +3212,7 @@ async function runWelfareCenter(st){
             var aj=gr2.json;
             if(aj&&aj.code==="SUCCESS"){ var ad=aj.data||{}; var won=(ad.addPrize||[]).concat(ad.commonPrize||[]);
                 lines.push(gpActs[g].name+":"+(ad.status||"")+(ad.noTimesTip?(" "+ad.noTimesTip):"")+(won.length?(" 奖品:"+won.map(function(w){return diyPrizeName(w)||"奖品";}).join("/")):"")); }
-            else lines.push(gpActs[g].name+"领奖失败("+((aj&&aj.code)||gr2.status)+" "+((aj&&aj.msg)||"非JSON响应")+")");
+            else lines.push(gpActs[g].name+":"+(aj?("领奖失败("+aj.code+" "+(aj.msg||"")+")"):"活动页跳转受限页（活动已结束或不在参与范围）"));
         }catch(e){ lines.push(gpActs[g].name+"失败:"+cmccError(e)); }
     }
     // 网龄回馈：无抓参头时用 seedToken phone 头查（dev.coc 同域）
