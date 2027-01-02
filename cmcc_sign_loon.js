@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.7
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.8
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -3074,9 +3074,13 @@ async function wcApi(st,path,body){
     // 优先抓参模板；无模板/失效时用豆苗同款 dev.coc SSO 自登录（seedToken->phone头），不再依赖进页抓参
     async function once(headers){
         var res=await $task.fetch({url:"https://dev.coc.10086.cn/coc3/coc3-market-activity/cmpp-manage/"+path,method:"POST",headers:headers,body:JSON.stringify(body||{})});
-        try{return JSON.parse(res.body||"");}catch(e){return {code:"HTTP_"+res.statusCode,msg:"响应非JSON"};}
+        var j=null; try{j=JSON.parse(res.body||"");}catch(e){return {code:"HTTP_"+res.statusCode,msg:"响应非JSON"};}
+        // lottery 系接口外层 {code:"200",data:{resultCode:-516,...}}，归一化到内层，
+        // 否则 authBad 认不出 -516、自登录兜底永不触发（2027-01-02 实测抽奖全灭根因）
+        if(j&&j.data&&typeof j.data==="object"&&!Array.isArray(j.data)&&"resultCode" in j.data) return j.data;
+        return j;
     }
-    function authBad(r){ return !r||r.resultCode===-516||/登录|未登录|token|session/i.test(String(r.msg||"")+" "+String(r.code||"")); }
+    function authBad(r){ return !r||r.resultCode===-516||/未登录|登录已失效|登录失效/.test(String(r.msg||"")); }
     var headers={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","Accept-Language":"zh-CN,zh-Hans;q=0.9","User-Agent":st.h5Ua||CMCC_H5_UA};
     if(st.wcHeaders) Object.keys(st.wcHeaders).forEach(function(k){headers[k]=st.wcHeaders[k];});
     else if(st.wcToken) headers.phone=st.wcToken;
@@ -3084,7 +3088,7 @@ async function wcApi(st,path,body){
     if(authBad(r)&&(st.appToken||st.tpl)){
         try{
             var tk=await seedToken(st,cmccStatePhone(st));
-            if(tk&&tk.token){ st.wcToken=tk.token; cmccSave(st); headers.phone=tk.token; delete headers.Cookie; delete headers.cookie; r=await once(headers); }
+            if(tk&&tk.token){ st.wcToken=tk.token; if(st.wcHeaders)st.wcHeaders.phone=tk.token; cmccSave(st); headers.phone=tk.token; delete headers.Cookie; delete headers.cookie; r=await once(headers); }
         }catch(e){}
     }
     return r;
@@ -3110,7 +3114,8 @@ async function runWelfareCenter(st){
                 var si2=await wcApi(st,"task/getTaskSignInfo",{taskId:tids[t],needLimit:0});
                 var c2=parseInt((si2.data||{}).accumulateCount,10);
                 lines.push(def.name+":签到成功"+(names?(" "+names):"")+"，累计"+(isNaN(c2)?count+1:c2)+"次");
-            }else lines.push(def.name+":签到失败("+(sr.resultCode||"")+" "+(sr.msg||"")+")");
+            }else if(sr.resultCode===-9014||/已签到/.test(sr.msg||"")){ lines.push(def.name+":今日已签（服务端确认），累计"+count+"次"); }
+            else lines.push(def.name+":签到失败("+(sr.resultCode||"")+" "+(sr.msg||"")+")");
         }catch(e){ lines.push(def.name+"失败:"+cmccError(e)); }
     }
     // 2) cmpp抽奖:查次数->currentLottery资格检查->lottery真抽->receivePrize领奖(抓包3832确认,旧版误把检查当抽奖)
@@ -3156,6 +3161,7 @@ async function runWelfareCenter(st){
             var tl=await wcApi(st,"task/getTaskList",{taskIdList:tls[q],scene:0,moduleSource:0,queryType:0});
             var vos=((tl.data||{}).taskQueryTimeVOS)||[];
             if(!vos.length) continue;
+            if(vos.every(function(v){return v.completedNum==null&&v.totalNum==null;})){ lines.push("岁末年初任务:任务未开放/无库存（服务端返回空进度）"); continue; }
             var todo=vos.filter(function(v){return (v.completedNum||0)<(v.totalNum||1);});
             for(var v2=0;v2<todo.length;v2++){
                 await wcApi(st,"task/visit",{channelCode:"P00000152630",visitUrl:"26smncld",taskId:todo[v2].taskId});
@@ -3167,30 +3173,45 @@ async function runWelfareCenter(st){
         }catch(e){}
     }
     // giveprize 按活动领取(暖冬相伴等,月限已参加返回NO_OPPORTUNITY不重复领)
+    // 抓参头过期时 award 返回 HTML 登录页：用 wedEstablish 主 CK 自登录换 wx 会话再领
     var gpActs=[{id:1026112033,name:"暖冬相伴"},{id:1026050700,name:"福利中心giveprize活动"}];
     (Array.isArray(st.wcGiveprizeIds)?st.wcGiveprizeIds:[]).forEach(function(id){ if(!gpActs.some(function(a){return a.id===id;})) gpActs.push({id:id,name:"giveprize活动"+id}); });
+    async function gpAward(act,cookie){
+        var ah={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA,"Referer":CMCC_BASE+"/qwhdhub/giveprize/"+act.id};
+        if(cookie) ah.Cookie=cookie;
+        else if(st.wcAwardHeaders) Object.keys(st.wcAwardHeaders).forEach(function(k){ah[k]=st.wcAwardHeaders[k];});
+        else if(st.h5Cookie) ah.Cookie=st.h5Cookie;
+        ah.Referer=CMCC_BASE+"/qwhdhub/giveprize/"+act.id;
+        var aw=await $task.fetch({url:CMCC_BASE+"/qwhdhub/giveprize/award",method:"POST",headers:ah,body:JSON.stringify({withStatus:true})});
+        var aj=null; try{aj=JSON.parse(aw.body||"");}catch(e){}
+        return {status:aw.statusCode,json:aj};
+    }
     for(var g=0;g<gpActs.length;g++){
         try{
-            var ah={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
-            if(st.wcAwardHeaders) Object.keys(st.wcAwardHeaders).forEach(function(k){ah[k]=st.wcAwardHeaders[k];});
-            else if(st.h5Cookie) ah.Cookie=st.h5Cookie;
-            ah.Referer=CMCC_BASE+"/qwhdhub/giveprize/"+gpActs[g].id;
-            var aw=await $task.fetch({url:CMCC_BASE+"/qwhdhub/giveprize/award",method:"POST",headers:ah,body:JSON.stringify({withStatus:true})});
-            var aj=null; try{aj=JSON.parse(aw.body||"");}catch(e){}
+            var gr2=await gpAward(gpActs[g],null);
+            if(!gr2.json||gr2.json.code==="GOTO_LOGIN"||/登录/.test((gr2.json&&gr2.json.msg)||"")){
+                try{
+                    var sess=await wedEstablish(st,CMCC_BASE+"/qwhdhub/giveprize/"+gpActs[g].id);
+                    gr2=await gpAward(gpActs[g],sess.cookie);
+                }catch(e){ lines.push(gpActs[g].name+"自登录失败:"+cmccError(e)); continue; }
+            }
+            var aj=gr2.json;
             if(aj&&aj.code==="SUCCESS"){ var ad=aj.data||{}; var won=(ad.addPrize||[]).concat(ad.commonPrize||[]);
                 lines.push(gpActs[g].name+":"+(ad.status||"")+(ad.noTimesTip?(" "+ad.noTimesTip):"")+(won.length?(" 奖品:"+won.map(function(w){return diyPrizeName(w)||"奖品";}).join("/")):"")); }
-            else lines.push(gpActs[g].name+"领奖失败("+((aj&&aj.code)||aw.statusCode)+" "+((aj&&aj.msg)||"")+")，进活动页抓参");
+            else lines.push(gpActs[g].name+"领奖失败("+((aj&&aj.code)||gr2.status)+" "+((aj&&aj.msg)||"非JSON响应")+")");
         }catch(e){ lines.push(gpActs[g].name+"失败:"+cmccError(e)); }
     }
-    if(st.wcGrowthHeaders||st.wcHeaders){
-        try{
-            var gh={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
-            var gsrc=st.wcGrowthHeaders||st.wcHeaders; Object.keys(gsrc).forEach(function(k){gh[k]=gsrc[k];});
-            var gr=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/growth/query",method:"POST",headers:gh,body:JSON.stringify({touchCode:"P00000003559",provinceCode:String(st.provinceCode||"871")})});
-            var gj=null; try{gj=JSON.parse(gr.body||"");}catch(e){}
-            if(gj&&gj.success) lines.push("网龄回馈:等级"+(((gj.data||{}).level)||"?")+"（无领取提交，疑似自动到账）");
-        }catch(e){}
-    }
+    // 网龄回馈：无抓参头时用 seedToken phone 头查（dev.coc 同域）
+    try{
+        var gh={"Accept":"*/*","Content-Type":"application/json;charset=UTF-8","User-Agent":st.h5Ua||CMCC_H5_UA};
+        if(st.wcGrowthHeaders) Object.keys(st.wcGrowthHeaders).forEach(function(k){gh[k]=st.wcGrowthHeaders[k];});
+        else if(st.wcHeaders) Object.keys(st.wcHeaders).forEach(function(k){gh[k]=st.wcHeaders[k];});
+        else if(st.wcToken) gh.phone=st.wcToken;
+        var gr=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/growth/query",method:"POST",headers:gh,body:JSON.stringify({touchCode:"P00000003559",provinceCode:String((st.base&&st.base.provinceCode)||"871")})});
+        var gj=null; try{gj=JSON.parse(gr.body||"");}catch(e){}
+        if(gj&&gj.success) lines.push("网龄回馈:等级"+(((gj.data||{}).level)||"?")+"（无领取提交，疑似自动到账）");
+        else lines.push("网龄回馈:查询失败("+((gj&&(gj.code||gj.resultCode))||gr.statusCode)+" "+((gj&&gj.msg)||"")+")");
+    }catch(e){ lines.push("网龄回馈失败:"+cmccError(e)); }
     if(st.wcQqtHeaders){
         try{
             var qh={"Accept":"*/*","User-Agent":st.h5Ua||CMCC_H5_UA};
@@ -3202,6 +3223,8 @@ async function runWelfareCenter(st){
             var ij=null; try{ij=JSON.parse(ir.body||"");}catch(e){}
             if(ij&&ij.data) lines.push("全球通可领次数:"+(ij.data.enjoycollectabletimes||0));
         }catch(e){}
+    } else {
+        lines.push("全球通/星动:未抓参（进全球通活动页一次）");
     }
     return lines;
 }
@@ -3223,6 +3246,13 @@ async function cmccRunOne(opts) {
         catch (e) { sections.push("灵犀口令失败：" + cmccError(e)); }
         sections.forEach(function (l) { cmccLog(l); });
         cmccNotify(sections[0] || "灵犀口令完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.welfareOnly) {
+        try { sections.push((await runWelfareCenter(cmccLoad())).join("，")); }
+        catch (e) { sections.push("福利中心失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "福利中心完成", sections.slice(1).join("\n"));
         return;
     }
     if (opts.lxwelfareOnly) {
@@ -3412,10 +3442,12 @@ async function ynRefreshSession(key, acc) {
     } catch (e) {
         ynLog("保活刷新异常 " + cmccError(e));
     }
-    if (ck && ck !== acc.cookie) {
+    // flag=false 时页面下发的是匿名会话 cookie，合并回存会覆盖掉原登录态（失效越保越快），只在登录有效时回存
+    if (flag === true && ck && ck !== acc.cookie) {
         acc.cookie = ck;
         if (key) ynStoreCookie(key, ck);
     }
+    if (flag === false) ck = acc.cookie || ck;
     return { cookie: ck, flag: flag };
 }
 async function ynEnsureParams(ck, sv) {
@@ -3433,12 +3465,53 @@ async function ynRiskToken(ck) {
     return (r.json && r.json.resultObj) || "";
 }
 
+
+// 用移动主 CK 铸造云南站登录态：loginByToken 试 appToken/seedToken。
+// 2027-01-02 实测：云南站静默登录是一键取号(YDRZ,需蜂窝网关取号)，qwhdsso 外部 actUrl 报非法活动地址，
+// loginByToken 主 CK 变体均未铸通；保留尝试+如实日志，铸通以 checkSsoLogin flag=true 为准。
+async function ynMintByMainCk(label, key, acc) {
+    var all = cmccAll();
+    var phones = Object.keys(all).filter(function (k) { return k.charAt(0) !== "_"; });
+    // 有掩码记录时只试对应号，避免串号
+    if (acc.phoneMask) phones = phones.filter(function (k) { return cmccMaskPhone(k) === acc.phoneMask; });
+    for (var i = 0; i < phones.length; i++) {
+        var st = all[phones[i]];
+        var tokens = [];
+        if (st.appToken) tokens.push(["appToken", st.appToken]);
+        try {
+            var tk = await seedToken(st, phones[i]);
+            if (tk && tk.token) tokens.push(["seedToken", tk.token]);
+        } catch (e) {}
+        for (var t = 0; t < tokens.length; t++) {
+            try {
+                var body = "reqUrl=loginJt&funNum=loginByToken&token=" + encodeURIComponent(tokens[t][1]) + "&userInformation=";
+                var r = await ynPost(acc.cookie || "", "/actionDispatcher.do?ynrlpd=loginJt", body);
+                var ck = acc.cookie || "";
+                if (r.setCookie) ck = ynMergeCookie(ck, r.setCookie);
+                var sso = await ynPost(ck, "/ssoapi/checkSsoLogin", "");
+                var flag = sso.json && !!sso.json.flag;
+                ynLog(label + " 主CK铸造 " + cmccMaskPhone(phones[i]) + " " + tokens[t][0] + " status=" + r.status + " code=" + (r.json && r.json.resultCode) + " flag=" + flag);
+                if (flag) {
+                    acc.cookie = ck; acc.phoneMask = cmccMaskPhone(phones[i]);
+                    ynStoreCookie(key, ck);
+                    return { cookie: ck, flag: true };
+                }
+            } catch (e) { ynLog(label + " 主CK铸造异常 " + cmccError(e)); }
+        }
+    }
+    return null;
+}
+
 async function ynRunAccount(label, key, acc) {
     var lines = [];
     if (!acc.cookie) { ynNotify(label + " 未抓参", "请打开天天大转盘页面一次抓参"); return; }
     var refreshed = await ynRefreshSession(key, acc);
     var ck = refreshed.cookie;
     ynLog(label + " 保活 flag=" + refreshed.flag);
+    if (refreshed.flag === false) {
+        var minted = await ynMintByMainCk(label, key, acc);
+        if (minted) { ck = minted.cookie; refreshed = minted; }
+    }
     var sv = await ynEnsureParams(ck, { constId: acc.constId || "", ipCode: acc.ipCode || "" });
 
     var sd = await ynAct(ck, "showSignedDays");
@@ -3625,6 +3698,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
         if (__a.mode === 'lxwelfare') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true }; }
+        if (__a.mode === 'welfare') { __opts = { welfareOnly:true }; }
         if (__a.mode === 'ynturn') { __opts = { ynturnOnly:true, ynTurn:true }; }
         if (__a.mode === 'ynkeep') { __opts = { ynkeepOnly:true, ynTurn:true }; }
         if (__a.mode === 'sign') { /* 每日签到也跑周末拓展任务/抽奖（代币任务是每日的），不再关 games */ }
@@ -3637,6 +3711,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
         else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
         else if (__mode === "lxwelfare") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true };
+        else if (__mode === "welfare") __opts = { welfareOnly:true };
         else if (__mode === "ynturn") __opts = { ynturnOnly:true, ynTurn:true };
         else if (__mode === "ynkeep") __opts = { ynkeepOnly:true, ynTurn:true };
     }
