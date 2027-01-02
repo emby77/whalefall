@@ -1,4 +1,5 @@
 #!name = 拼多多净化
+#!icon = https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/d3/aa/00d3aa9c-1fea-f0e3-ed78-35281d186f82/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg
 #!desc = 底栏精简为首页 / 聊天 / 我的，基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0）。
 #!author = Whale Cove（原作者 怎么肥事）
 #!homepage = https://github.com/emby77/whale-cove
