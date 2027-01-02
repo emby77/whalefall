@@ -3235,7 +3235,7 @@ async function runLxWelfare(st) {
 
 
 // 福利中心活动（cmpp 通用抽奖/签到/领奖，多账号循环内每号跑）
-var WC_ACTS=[{id:17765,name:"周周有好礼拆红包",cap:10,channelNo:"P00000125599",referer:"zzcj3",wtAc:"P00000125599_"},{id:16096,name:"网龄惊喜礼",cap:3,channelNo:"P00000122499",referer:"wljxmh",wtAc:"P00000122499_"},{id:18114,name:"日日领好礼兑换",cap:10,channelNo:"P00000131250",referer:"271rrlhlbld",wtAc:"P00000131250_"},{id:18007,name:"岁末年初拆红包",cap:5,channelNo:"P00000152630",referer:"271rrlhlbld&26smncld",wtAc:"P00000131250_"},{id:18117,name:"月月刮惊喜",cap:10},{id:17761,name:"一豆赢惊喜",cap:3}];
+var WC_ACTS=[{id:17765,name:"周周有好礼拆红包",cap:15,channelNo:"P00000125599",referer:"zzcj3",wtAc:"P00000125599_"},{id:16096,name:"网龄惊喜礼",cap:3,channelNo:"P00000122499",referer:"wljxmh",wtAc:"P00000122499_"},{id:18114,name:"日日领好礼兑换",cap:10,channelNo:"P00000131250",referer:"271rrlhlbld",wtAc:"P00000131250_"},{id:18007,name:"岁末年初拆红包",cap:5,channelNo:"P00000152630",referer:"271rrlhlbld&26smncld",wtAc:"P00000131250_"},{id:18117,name:"月月刮惊喜",cap:10},{id:17761,name:"一豆赢惊喜",cap:3}];
 var WC_SIGN_DEFS={3370:{name:"日日领好礼签到",channelCode:"P00000131250",wtAc:"P00000131250_"}};
 async function wcApi(st,path,body){
     // 优先抓参模板；无模板/失效时用豆苗同款 dev.coc SSO 自登录（seedToken->phone头），不再依赖进页抓参
@@ -3335,7 +3335,13 @@ async function runWelfareCenter(st){
                 }else{ stopMsg=dr.msg||dd.resultMsg||"抽奖失败"; break; }
                 await cmccSleep(1000);
             }
-            lines.push(act.name+(prizes.length?("抽"+prizes.length+"次:"+prizes.join("/")):(":"+stopMsg))+(prizes.length&&stopMsg?("，"+stopMsg):""));
+            if(prizes.length){ // 奖品名进推送汇总并存档，推送副标题已带掩码号
+                var plog=Array.isArray(st.wcPrizeLog)?st.wcPrizeLog:[];
+                plog.push({at:new Date().toISOString(),act:act.name,prizes:prizes});
+                st.wcPrizeLog=plog.slice(-30); cmccSave(st);
+                cmccLog(cmccMaskPhone(cmccStatePhone(st))+" "+act.name+"抽中:"+prizes.join("/"));
+            }
+            lines.push(act.name+(prizes.length?("抽"+prizes.length+"次，抽中:"+prizes.join("/")):(":"+stopMsg))+(prizes.length&&stopMsg?("，"+stopMsg):""));
         }catch(e){ lines.push(act.name+"失败:"+cmccError(e)); }
     }
     // 3) 岁末年初任务组(getTaskList scene:0):未完成先share再visit(间隔≥5s,频繁等20s重试一次)后复查
