@@ -3002,9 +3002,14 @@ function lxRandStr(n) {
 
 // appToken 是 Set-Cookie 串（JSESSIONID=...; UID=...; ticketId=...），拆出灵犀换票字段
 function lxAppTokenFields(st) {
-    var map = cmccCookieMap(String((st && st.appToken) || ""));
+    // appToken 是 Set-Cookie 串：JSESSIONID=..; UID=..; Comment=..; ticketID=..，
+    // 必须逐段解析（cmccCookieMap 只取第一段会丢 UID/ticketID，2027-01-02 实测
+    // 导致灵犀换票全失败、误报对话鉴权过期）。
     var lower = {};
-    Object.keys(map).forEach(function (k) { lower[k.toLowerCase()] = map[k]; });
+    String((st && st.appToken) || "").split(";").forEach(function (seg) {
+        var i = seg.indexOf("=");
+        if (i > 0) lower[seg.slice(0, i).trim().toLowerCase()] = seg.slice(i + 1).trim();
+    });
     return {
         jsessionid: lower.jsessionid || "",
         uid: lower.uid || "",
@@ -3062,7 +3067,8 @@ async function lxMintAuthCode(st) {
     try { j = JSON.parse(body); } catch (e) {}
     if (j) {
         var d = (j.data && typeof j.data === "object") ? j.data : {};
-        authCode = String(j.authCode || j.authcode || d.authCode || d.authcode || d.token || (typeof j.data === "string" ? j.data : "") || "");
+        var bean = (j.bean && typeof j.bean === "object") ? j.bean : {};
+        authCode = String(j.authCode || j.authcode || bean.authCode || d.authCode || d.authcode || d.token || (typeof j.data === "string" ? j.data : "") || (typeof j.bean === "string" ? j.bean : "") || "");
     } else if (body && body.length < 512 && !/[<>]/.test(body)) {
         authCode = body.trim();
     }
@@ -3145,30 +3151,59 @@ async function lxChatSend(st, text) {
 }
 
 async function lxwChatClockIn(st, sess) {
-    // 福利官打卡真流程（2027-01-02 活动规则+灵犀回复确认）：向灵犀发「灵犀福利官」
-    // 拿打卡入口卡片（diy-client 活动页带 lingxi_sign_token），进页完成当日活动
-    // 浏览任务后系统自动记录。insertSignRecord 是 canvas 签到任务接口、与福利官
-    // 记录无关（seedToken 构造实测 -102 参数错误），不再靠它。
+    // 福利官打卡真流程（Ruom 2027-01-02 手动确认）：去打卡进当日活动页 ->
+    // 等待6秒完成浏览 -> 页面给券先领取 -> 返回福利官页 -> 点「立即打卡」
+    // 提交（diyFinishClockIn，接口存在性已实测）-> 复查记录/奖品。
     var chat = await lxChatSend(st, "灵犀福利官");
     if (chat.err) return "对话发送失败(" + chat.err + ")";
-    if (/鉴权异常|"code":401/.test(chat.body || "")) return "灵犀对话鉴权过期，请在 App 里跟灵犀说一次话刷新模板";
+    if (/鉴权异常|"code":401/.test(chat.body || "")) return "灵犀对话鉴权过期";
     var m = /rtnText\\":\\"(https:[^"\\]+)/.exec(chat.body || "") || /rtnText":"(https:[^"]+)/.exec(chat.body || "");
     if (!m) return "灵犀回复未带打卡入口卡片";
     var url = m[1].replace(/\\\//g, "/").replace(/\\u0026/g, "&");
+    var tokM = /[?&]lingxi_sign_token=([^&]+)/.exec(url);
+    var signToken = tokM ? decodeURIComponent(tokM[1]) : "";
+    var compM = /diy-client\/(\d+)/.exec(url);
     var s2 = await wedEstablish(st, url);
-    // 当日活动页浏览任务：进页停留 + 游戏日 clockIn + 代币任务 finish（与 runGames 同套）
+    // 1) 当日活动页停留6秒完成浏览
     await cmccSleep(6000);
-    try { await wedApi(st, s2, "POST", CMCC_BASE + "/qwhdhub/api/diySaturdayGame/clockIn", {}); } catch (e) {}
-    try { await runDiyTasks(st, s2, "50HQAg0-9YaSW4St7MDT"); } catch (e) {}
-    await cmccSleep(2000);
-    var rec = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
-    if (rec && rec.todayDone) return "";
-    // 任务做完再发一次灵犀刷新打卡进度
+    var notes = [];
+    try {
+        var ci = await wedApi(st, s2, "POST", CMCC_BASE + "/qwhdhub/api/diySaturdayGame/clockIn", {});
+        cmccLog("灵犀福利官 当日页clockIn code=" + (ci && ci.code) + " msg=" + ((ci && ci.msg) || ""));
+    } catch (e) {}
+    try { notes.push(await runDiyTasks(st, s2, "50HQAg0-9YaSW4St7MDT")); } catch (e) {}
+    // 2) 页面给券先领取：游戏中心有次数就抽（券自动到账），奖品名记日志
+    try {
+        var dr = await diyAutoDraw(st, s2, "50HQAg0-9YaSW4St7MDT", "福利官当日页", { cost: 10 });
+        cmccLog("灵犀福利官 领券 " + dr);
+        if (/抽[1-9]/.test(dr)) notes.push(dr);
+    } catch (e) {}
+    // 3) 返回福利官页点「立即打卡」提交
+    var sessW = { cookie: sess.cookie, referer: LXW_ENTRY };
+    var variants = [
+        { lingxi_sign_token: signToken },
+        { lingxiSignToken: signToken },
+        { signToken: signToken },
+        { token: signToken },
+        { weekData: lxwTodayKey(), lingxi_sign_token: signToken },
+        {}
+    ];
+    var rec = null;
+    for (var i = 0; i < variants.length; i++) {
+        try {
+            var fr = await wedApi(st, sessW, "POST", LXW_API + "/diyFinishClockIn", variants[i]);
+            cmccLog("灵犀福利官 diyFinishClockIn v" + i + " code=" + (fr && fr.code) + " msg=" + ((fr && fr.msg) || ""));
+        } catch (e) {}
+        rec = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
+        if (rec && rec.todayDone) return notes.length ? ("（" + notes.join("，") + "）") : "";
+        await cmccSleep(1000);
+    }
+    // 4) 再发一次灵犀刷新进度后复查
     await lxChatSend(st, "灵犀福利官");
     await cmccSleep(2000);
     rec = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
-    if (rec && rec.todayDone) return "";
-    return "已走灵犀打卡入口做当日任务，记录未更新（可能延迟或当日任务未完成）";
+    if (rec && rec.todayDone) return notes.length ? ("（" + notes.join("，") + "）") : "";
+    return "已按去打卡->等6秒->领券->返回立即打卡走完，记录未更新" + (notes.length ? "（" + notes.join("，") + "）" : "");
 }
 
 async function runLxWelfare(st) {
@@ -3208,7 +3243,7 @@ async function runLxWelfare(st) {
             var rec2 = lxwParseRecords(await wedApi(st, sess, "POST", LXW_API + "/diyQueryClockInRecordList", {}));
             if (rec2) rec = rec2;
         } catch (e) {}
-        if (rec.todayDone) lines.push("灵犀福利官:今日打卡成功");
+        if (rec.todayDone) lines.push("灵犀福利官:今日打卡成功" + (fail && fail.charAt(0) === "（" ? fail : ""));
         else lines.push("灵犀福利官:今日未打卡，" + (fail || "打卡未确认"));
     }
     var tierText = LXW_TIERS.map(function (t) {
