@@ -1,4 +1,4 @@
-// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.5
+// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.6
 // 来源: 上游 xiaotaiye88/qx-jd-scripts unicom10010.js（签到/月签/任务/通通乡村/onLine续期）
 //       aliezencore/qingLongScripts china-unicom/chinaUnicom.py v1.0.5（天天领现金/联通祝福/权益超市/话费券）
 //       KevinMX/AutoSignMachine（签到加流量 addFlow stepflag）
@@ -883,7 +883,7 @@ async function aitingTask(acct,lines){
     var inner={};if(tokenOnline)inner.tokenOnline=saAesCbcB64Hex(tokenOnline,SA_WOREAD_KEY,SA_AT_AES_IV,false);
     inner.phone=saAesCbcB64Hex(mobile,SA_WOREAD_KEY,SA_AT_AES_IV,false);inner.timestamp=saTs14();
     var rl=await httpJson({url:"https://10010.woread.com.cn/ng_woread_service/rest/account/login",method:"POST",headers:{"User-Agent":"Mozilla/5.0 (Linux; Android 11; Redmi Note 10 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/92.0.4515.159 Mobile Safari/537.36","accesstoken":accessToken,"Content-Type":"application/json;charset=UTF-8","Origin":"https://10010.woread.com.cn"},body:JSON.stringify({sign:saAesCbcB64Hex(inner,SA_WOREAD_KEY,SA_AT_AES_IV,false)})});
-    woreadToken=(rl.data&&rl.data.code==="0000"&&rl.data.data&&rl.data.data.token)||"";
+    woreadToken=(rl.data&&rl.data.code==="0000"&&rl.data.data&&rl.data.data.token)||"";if(rl.data&&rl.data.data&&rl.data.data.userid)baseUserid=String(rl.data.data.userid);
     if(!woreadToken){lines.push("联通爱听:沃阅读登录失败("+(rl.data&&(rl.data.message||rl.data.code)||"无响应")+(tokenOnline?"":"，缺token_online需抓onLine")+")");return;}
     // 2) statisticsinfo + JWT(appkey) + 业务 ulogin
     var imei=saAtImei(acct);
@@ -898,9 +898,10 @@ async function aitingTask(acct,lines){
     var lts=saTs14(),passcode=md5hex(lts+mobile+"1");
     var uloginUrl=SA_AT_BASE+"/mainrest/rest/read/user/ulogin/3/"+mobile+"/1/1/0?networktype=3&ua=Redmi+K30+Pro&isencode=false&clientversion=8.0.2&versionname=Android_1_1080x2356&channelid=28015001&userlabelisencode=0&validatecode=&sid=&timestamp="+lts+"&passcode="+passcode;
     var ru=await httpJson({url:uloginUrl,method:"GET",headers:Object.assign(reqHeaders(),{"User-Agent":"okhttp/4.9.0"})});
+    if(String(ru.data&&ru.data.code)==="9999"){await sleep(3000);var lts2=saTs14();ru=await httpJson({url:SA_AT_BASE+"/mainrest/rest/read/user/ulogin/3/"+mobile+"/1/1/0?networktype=3&ua=Redmi+K30+Pro&isencode=false&clientversion=8.0.2&versionname=Android_1_1080x2356&channelid=28015001&userlabelisencode=0&validatecode=&sid=&timestamp="+lts2+"&passcode="+md5hex(lts2+mobile+"1"),method:"GET",headers:Object.assign(reqHeaders(),{"User-Agent":"okhttp/4.9.0","Cookie":"woreadToken="+woreadToken})});}
     var msg=(ru.data&&ru.data.code==="0000"&&ru.data.message)||null;
     if(msg){bizToken=msg.token||"";baseUserid=msg.userid||baseUserid;if(msg.accountinfo){bizToken=msg.accountinfo.token||bizToken;baseUserid=msg.accountinfo.userid||baseUserid;}}
-    if(!bizToken){var um=ru.data&&(typeof ru.data.message==="string"?ru.data.message:(ru.data.message&&ru.data.message.msg))||ru.data&&ru.data.code||"无响应";lines.push("联通爱听:业务登录失败("+um+(String(ru.data&&ru.data.code)==="9999"?"，沃阅读登录已成功但爱听业务未登录，需先在联通App/沃阅读开通爱听一次":"")+")");return;}
+    if(!bizToken){var um=ru.data&&(typeof ru.data.message==="string"?ru.data.message:(ru.data.message&&ru.data.message.msg))||ru.data&&ru.data.code||"无响应";lines.push("联通爱听:业务登录失败("+um+(String(ru.data&&ru.data.code)==="9999"?"，沃阅读登录已成功但爱听业务未登录，沃阅读已登录但爱听业务未开通，需在联通App打开爱听一次":"")+")");return;}
     // 3) getInfoTicket -> 积分 ticket
     var tts=String(Date.now());
     var rt=await httpJson({url:SA_AT_BASE+"/activity/rest/unicom/points/getInfoTicket",method:"POST",headers:Object.assign(reqHeaders(),{"Content-Type":"application/json"}),body:JSON.stringify({sign:saAtSign({token:bizToken,timestamp:tts,userid:baseUserid},SA_AT_SIGN_API),timestamp:tts,token:bizToken,userid:baseUserid})});
@@ -1120,6 +1121,28 @@ async function marketMemberCenter(acct,userToken,lines){
 }
 
 // ===== 沃云手机 (源 L8983-9208) =====
+// 沃云新入口 uphone.wo-adv.cn (抓包3853校准): 登录靠运营商网关取号(LTRZ)+补手机号中间4位+SM2,
+ // 脚本无法直登; 改抓参: 打开沃云手机时 hook 存 Authorization, cron 用其查积分并尝试 ex/ticket->ex/token 续期。
+ // 新入口无签到/抽奖接口(getSignConfig是人脸/三要素认证配置), point-info: balanceScoreNum/disapSoonScoreNum。
+async function wophoneNew(lines){
+  var saved={};try{saved=JSON.parse(pget("unicom_wophone_auth")||"{}");}catch(e){}
+  var auth=saved.token||"";
+  if(!auth){lines.push("沃云手机:新入口需打开沃云手机一次抓凭证后自动查积分");return;}
+  function wh2(){return {"Authorization":auth,"channelCode":"ST-Zujian001-gs","channel":"ST-Zujian001-gs","deviceId":saved.deviceId||"unknown","os":"H5","source":"4","Content-Type":"application/json","User-Agent":H5UA,"Origin":"https://uphone.wo-adv.cn","Referer":"https://uphone.wo-adv.cn/cloudphone/"};}
+  async function pointInfo(){return (await httpJson({url:"https://uphone.wo-adv.cn/bucp/servers/order/user-point/point-info",method:"GET",headers:wh2()})).data;}
+  var pi=await pointInfo();
+  if(!pi||String(pi.code)!=="200"){
+    // 尝试续期: ex/ticket(需登录态) -> ex/token
+    try{
+      var et=(await httpJson({url:"https://uphone.wo-adv.cn/bucp/servers/auth/ex/ticket",method:"POST",headers:wh2(),body:JSON.stringify({serverId:"cloud-h5-operation-link",clientId:"cloud-h5-client"})})).data;
+      var ticket=et&&et.data&&et.data.ticket;
+      if(ticket){var en=(await httpJson({url:"https://uphone.wo-adv.cn/bucp/servers/auth/ex/token",method:"POST",headers:wh2(),body:JSON.stringify({ticket:ticket})})).data;
+        if(en&&en.data&&en.data.token){auth=en.data.token;pset("unicom_wophone_auth",JSON.stringify({token:auth,deviceId:saved.deviceId||"",ts:Date.now()}));pi=await pointInfo();}}
+    }catch(e){}
+  }
+  if(pi&&String(pi.code)==="200"&&pi.data){lines.push("沃云手机:积分余额"+pi.data.balanceScoreNum+(pi.data.disapSoonScoreNum?"(即将过期"+pi.data.disapSoonScoreNum+")":"")+" 新入口无签到任务");return;}
+  lines.push("沃云手机:凭证失效("+(pi&&(pi.msg||pi.code)||"无响应")+")，打开沃云手机一次刷新");
+}
 async function wostoreTask(acct,lines){
   try{
     var tr=await openPlat(acct,"https://h5forphone.wostore.cn/cloudPhone/dialogCloudPhone.html?channel_id=ST-Zujian001-gs&cp_id=91002997");
@@ -1132,7 +1155,7 @@ async function wostoreTask(acct,lines){
     if(!r1||String(r1.code)!=="0"){lines.push("沃云手机:登录第一步失败("+(r1&&(r1.msg||r1.code)||"无响应")+")");return;}
     var redirect=(r1.data||{}).url||"",tm=redirect.match(/[?&#]token=([^&]+)/);
     if(!tm&&(r1.data&&(r1.data.token||r1.data.accessToken)))tm=[null,r1.data.token||r1.data.accessToken];
-    if(!tm){lines.push(/protocol|sign/.test(redirect)?"沃云手机:未开通业务,跳过":"沃云手机:入口已迁移("+((redirect.match(/^https?:\/\/([^\/]+)/)||[])[1]||"未知域名")+"，sendUphoneFlag="+((r1.data||{}).sendUphoneFlag||"")+")无Token参数,跳过");return;}
+    if(!tm){await wophoneNew(lines);return;}
     var firstToken=decodeURIComponent(tm[1]);
     await sleep(1000);
     var r2=(await httpJson({url:"https://uphone.wostore.cn/h5api/activity-service/user/login",method:"POST",
@@ -1462,6 +1485,7 @@ if(opts.regional)try{await regionalTask(acct,lines);}catch(e){lines.push("区域
 return lines;}
 async function cronMain(){var accounts=loadAccounts();if(!accounts.length){notify("中国联通","未抓参","打开中国联通App首页/签到页一次自动抓参");$done();return;}var opts=parseOpts();var blocks=[];for(var i=0;i<accounts.length;i++){if(i>0)await sleep(2000);try{blocks.push((await runOne(accounts[i],opts)).join("\n"));}catch(e){blocks.push("账号"+(i+1)+"失败:"+e);}}saveAccounts(accounts);var summary=blocks.join("\n\n");log(summary);notify("中国联通任务"+(accounts.length>1?"("+accounts.length+"账号)":""),"",summary);$done();}
 function hookMain(){try{var url=$request.url||"",headers=$request.headers||{};var ck=headerOf(headers,"cookie");
+if(url.indexOf("uphone.wo-adv.cn/bucp/servers/")>=0){var auth=headerOf(headers,"authorization");if(auth&&auth.length>50){var prev={};try{prev=JSON.parse(pget("unicom_wophone_auth")||"{}");}catch(e){}pset("unicom_wophone_auth",JSON.stringify({token:auth,deviceId:headerOf(headers,"deviceid")||prev.deviceId||"",ts:Date.now()}));if(prev.token!==auth)notify("沃云手机凭证","已捕获新入口凭证","");}$done({});return;}
 if(/\/mobileService\/onLine\.htm/.test(url)&&typeof $request.body==="string"&&$request.body.indexOf("token_online=")>=0){var r=upsert({id:acctId(ck),cookie:ck.indexOf("ecs_token=")>=0?ck:"",onlineUrl:url,onlineBody:$request.body,appUa:headerOf(headers,"user-agent")});if(r.isNew)notify("中国联通凭证","已捕获续期凭证(共"+r.total+"个账号)",mask(r.acct.id));$done({});return;}
 if(ck&&ck.indexOf("ecs_token=")>=0){var im=url.match(/[?&]imei=([^&]+)/);var r2=upsert({id:acctId(ck),cookie:ck,imei:im?decodeURIComponent(im[1]):""});if(r2.isNew)notify("中国联通凭证","已捕获Cookie(共"+r2.total+"个账号)",mask(r2.acct.id));}}catch(e){log("hook err "+e);}$done({});}
 if(typeof $request!=="undefined"&&$request)hookMain();else cronMain().catch(function(e){notify("中国联通","执行异常",String(e&&e.message||e));$done();});
