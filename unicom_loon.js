@@ -1,15 +1,15 @@
-// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.1
+// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.2
 // 来源: 上游 xiaotaiye88/qx-jd-scripts unicom10010.js（签到/月签/任务/通通乡村/onLine续期）
 //       aliezencore/qingLongScripts china-unicom/chinaUnicom.py v1.0.5（天天领现金/联通祝福/权益超市/话费券）
 //       KevinMX/AutoSignMachine（签到加流量 addFlow stepflag）
 // 抓参: 打开中国联通 App 首页/签到页一次（onLine.htm + activity/act 域名 Cookie），多号依次登录重复。
 // 抓包校准 2027-01-02 (3851): onLine.htm 请求含 token_online/reqtime, 响应 code=0 含 token_online+ecs_token+t3_token; App 版本 iphone_c@12.1300; openPlatLineNew/uphone getTokenByTicket 入口实证。3852 无联通请求。活动提交接口本次未出现。
-// v1.1.1 青龙全量移植: 云盘/安全管家/爱听/阅读/沃云手机/区域专区/会员中心积分（纯JS AES/HMAC）。未验证: 全部接口未经真机运行验证。
+// v1.1.2 青龙全量移植: 云盘/安全管家/爱听/阅读/沃云手机/区域专区/会员中心积分（纯JS AES/HMAC）。未验证: 全部接口未经真机运行验证。
 var H5UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 unicom{version:iphone_c@12.1300}";
 var APPUA = "ChinaUnicom4.x/12.13 (com.chinaunicom.mobilebusiness; build:26; iOS 17.0.0) Alamofire/4.7.3 unicom{version:iphone_c@12.1300}";
 var SIGN_REF = "https://img.client.10010.com/SigininApp/index.html?cdncachetime=2994640&channel=";
 var K_ACCOUNTS = "unicom10010_accounts"; // 与上游同键，旧抓参直接沿用
-function pget(k){var v=null;try{v=$prefs.valueForKey(k);}catch(e){}if(v==null||v===""){try{v=$persistentStore.read(k);}catch(e){}}return v;}
+function pget(k){var v=null;try{v=$persistentStore.read(k);}catch(e){}if(v==null||v===""){try{var w=$prefs.valueForKey(k);if(w&&String(w).length>60)v=w;}catch(e){}}return v;}
 function pset(k,v){v=String(v);try{$prefs.setValueForKey(v,k);}catch(e){}try{$persistentStore.write(v,k);}catch(e){}}
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 function notify(t,s,b){try{if(typeof $notification!=="undefined")$notification.post(t,s,b);else if(typeof $notify==="function")$notify(t,s,b);}catch(e){}}
