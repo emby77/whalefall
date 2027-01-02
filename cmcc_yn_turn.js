@@ -118,8 +118,8 @@ async function runAccount(label, acc) {
   const user = (init.json && init.json.resultObj && init.json.resultObj.user) || {};
   let avail = Number(user.availChance || 0);
   log(label + ' availChance=' + avail + ' used=' + user.usedChance + ' total=' + user.totalChance);
-  if (!init.json || String(init.json.resultCode) !== '0') {
-    notify(label + ' 查询失败', '凭证可能失效，请在该号打开天天大转盘页面重新抓参');
+  if (!init.json || String(init.json.resultCode) !== '0' || !init.json.resultObj || !init.json.resultObj.user) {
+    notify(label + ' 凭证失效', '登录态过期，请在该号打开天天大转盘页面一次刷新');
     return;
   }
   if (avail <= 0) lines.push('今日抽奖次数已用完');
