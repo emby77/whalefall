@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.9
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.10
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -1075,8 +1075,22 @@ async function wedEstablish(st, actUrl) {
     var data = resp.data || {};
     if (!data.url) throw new Error("登录响应缺少活动页地址");
     if (data.jwt) { st.jwt = String(data.jwt); st.jwtAt = Date.now(); cmccSave(st); }
-    var r2 = await $task.fetch({ url: data.url, method: "GET", headers: { "Accept": "text/html,*/*;q=0.8", "Accept-Language": "zh-CN,zh-Hans;q=0.9", "User-Agent": st.h5Ua || CMCC_H5_UA } });
-    var map = cmccCookieMap(cmccHeader(r2.headers, "set-cookie"));
+    // 手动跟随重定向合并 Set-Cookie：$task 自动跟随会丢掉中间跳的 SESSION_TOKEN（2027-01-02 实测）
+    var map = {}, url = data.url;
+    for (var hop = 0; hop < 5; hop++) {
+        var r2 = await new Promise(function (resolve, reject) {
+            $httpClient.get({ url: url, headers: { "Accept": "text/html,*/*;q=0.8", "Accept-Language": "zh-CN,zh-Hans;q=0.9", "User-Agent": st.h5Ua || CMCC_H5_UA, "Cookie": Object.keys(map).map(function (k) { return k + "=" + map[k]; }).join("; ") }, timeout: 30000, "auto-cookie": false, "auto-redirect": false },
+                function (err, resp2, body) { if (err) reject(new Error(String(err))); else resolve({ statusCode: resp2 && resp2.status, headers: (resp2 && resp2.headers) || {}, body: body || "" }); });
+        });
+        var hopMap = cmccCookieMap(cmccHeader(r2.headers, "set-cookie"));
+        Object.keys(hopMap).forEach(function (k) { map[k] = hopMap[k]; });
+        var loc = cmccHeader(r2.headers, "location");
+        if (r2.statusCode >= 300 && r2.statusCode < 400 && loc) {
+            url = loc.indexOf("http") === 0 ? loc : CMCC_BASE + loc;
+            continue;
+        }
+        break;
+    }
     var parts = [], hasToken = false;
     Object.keys(map).forEach(function (k) { parts.push(k + "=" + map[k]); if (/SESSION_TOKEN$/.test(k)) hasToken = true; });
     if (!hasToken) throw new Error("活动会话未下发 SESSION_TOKEN");
