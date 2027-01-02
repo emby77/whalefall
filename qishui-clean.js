@@ -8,6 +8,27 @@
   var changed = false;
 
   function del(obj, key) { if (obj && typeof obj === "object" && key in obj) { delete obj[key]; changed = true; } }
+  // 递归过滤红果短剧/听歌报告/免费时长推广条目
+  function stripPromo(node) {
+    if (Array.isArray(node)) {
+      var before = node.length;
+      for (var i = node.length - 1; i >= 0; i--) {
+        var it = node[i];
+        if (it && typeof it === "object") {
+          var s = "";
+          try { s = JSON.stringify(it); } catch (e) {}
+          if (/红果|hongguo|听歌报告|listen[_-]?report/i.test(s)) { node.splice(i, 1); continue; }
+          stripPromo(it);
+        }
+      }
+      if (node.length !== before) changed = true;
+    } else if (node && typeof node === "object") {
+      Object.keys(node).forEach(function (k) {
+        if (/hongguo|listen[_-]?report|report[_-]?float|float[_-]?ball/i.test(k)) { delete node[k]; changed = true; }
+        else stripPromo(node[k]);
+      });
+    }
+  }
   // 递归过滤商城/购物类条目，保留福利/签到
   function stripMall(node) {
     if (Array.isArray(node)) {
@@ -43,12 +64,12 @@
     }
   }
   // 我的页面看视频免费听歌横幅（可莉/奶思）
-  else if (/\/luna\/me\?/.test(url)) { del(body, "reward_ad_banner"); }
+  else if (/\/luna\/me\?/.test(url)) { del(body, "reward_ad_banner"); stripPromo(body); }
   // 播放页视频流（可莉）
   else if (/\/luna\/feed\/song-tab/.test(url)) {
     if (Array.isArray(body.items)) {
       var m = body.items.length;
-      body.items = body.items.filter(function (it) { return !it || it.type !== "video_track_mix"; });
+      body.items = body.items.filter(function (it) { return !it || (it.type !== "video_track_mix" && it.type === "track"); });
       if (body.items.length !== m) changed = true;
     }
   }
@@ -61,7 +82,7 @@
   }
   // 播放器提示语/关注的人喜欢了（可莉/奶思）
   else if (/\/luna\/card(\?|$)/.test(url)) {
-    del(body, "preview_guide");
+    del(body, "preview_guide"); stripPromo(body);
     if (Array.isArray(body.card_items)) {
       body.card_items.forEach(function (it) {
         if (it && "priority_display" in it) { it.priority_display = false; it.is_show = false; changed = true; }
@@ -72,7 +93,7 @@
   else if (/\/luna\/more-panel/.test(url)) {
     if (Array.isArray(body.blocks)) {
       var b = body.blocks.length;
-      body.blocks = body.blocks.filter(function (it) { return !it || it.type !== "related_video"; });
+      body.blocks = body.blocks.filter(function (it) { return !it || it.type !== "related_video"; }); stripPromo(body);
       if (body.blocks.length !== b) changed = true;
     }
   }
@@ -101,7 +122,8 @@
     })(body);
   }
   // 全局设置/福利页/兜底：商城过滤，保留福利（合并版）
-  else { stripMall(body); }
+  else if (/\/luna\/search-block/.test(url)) { del(body, "search_chart_block"); stripPromo(body); }
+  else { stripMall(body); stripPromo(body); }
 
   $done(changed ? { body: JSON.stringify(body) } : {});
 })();

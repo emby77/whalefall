@@ -10,6 +10,8 @@
 arg1 = switch,true,false,tag=汽水音乐净化开关
 
 [Rule]
+# 逼汽水走 TCP 进 Loon（QUIC/UDP 直连绕过净化）
+AND, ((OR, ((DOMAIN-SUFFIX, qishui.com), (DOMAIN, beta-luna.douyin.com))), (PROTOCOL, UDP)), REJECT
 # 奶思 fmz200/wool_scripts（2026-11-11）
 # 感谢【可莉🅥】分享
 # 拦截HTTPDNS
@@ -83,6 +85,8 @@ DOMAIN-KEYWORD, video-cn.snssdk.com, REJECT
 DOMAIN-KEYWORD, asiad.byteactivity, REJECT
 
 [Rewrite]
+^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/luna/hashtag/recommend(\?|$) reject-dict
+^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/location/info(\?|$) reject-dict
 ^https://(api|api5-lq)\.qishui\.com/luna/ads/ reject-dict
 ^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/ads/ reject-dict
 ^https://webcast-open\.douyin\.com/webcast/openapi/feed/\? reject-dict
@@ -119,5 +123,7 @@ http-response ^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/luna
 http-response ^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/qishui-clean.js, tag=汽水音乐-兜底：所有 luna 接口过商城过滤, enable={arg1}, timeout=30, requires-body=true
 http-response ^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/treasure/entrance/config\? script-path=https://raw.githubusercontent.com/emby77/whalefall/main/qishui-clean.js, tag=汽水音乐-福利页顶部商城标签净化, enable={arg1}, timeout=30, requires-body=true
 
+http-response ^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/luna/search-block(\?|$) script-path=https://raw.githubusercontent.com/emby77/whalefall/main/qishui-clean.js, tag=汽水音乐-热门搜索推广净化, enable={arg1}, timeout=30, requires-body=true
+
 [MITM]
-hostname = conf.qishui.com, beta-luna.douyin.com, api.qishui.com, api5-lq.qishui.com, webcast-open.douyin.com, tnc*-*.zijieapi.com, ether-pack.pangolin-sdk-toutiao.com, api-access.pangolin-sdk-toutiao*.com, sf*-fe-tos.pglstatp-toutiao.com, lf-cdn-tos.bytescm.com, lf-res-*.douyinstatic.com, dig.zjurl.cn, lf-webcast-gr-sourcecdn.bytegecko.com
+hostname = *.qishui.com, beta-luna.douyin.com, webcast-open.douyin.com, tnc*-*.zijieapi.com, ether-pack.pangolin-sdk-toutiao.com, api-access.pangolin-sdk-toutiao*.com, sf*-fe-tos.pglstatp-toutiao.com, lf-cdn-tos.bytescm.com, dig.zjurl.cn, lf-webcast-gr-sourcecdn.bytegecko.com
