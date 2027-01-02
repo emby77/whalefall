@@ -18,7 +18,7 @@ if (typeof $task === "undefined" && typeof $httpClient !== "undefined") {
     fetch: function (opt) {
       return new Promise(function (resolve, reject) {
         var method = String(opt.method || "GET").toLowerCase();
-        var req = { url: opt.url, headers: opt.headers || {}, timeout: 30000, "auto-cookie": false };
+        var req = { url: opt.url, headers: opt.headers || {}, timeout: opt.timeout || 30000, "auto-cookie": false };
         if (opt.body != null) req.body = opt.body;
         var cb = function (err, resp, body) {
           if (err) { reject(new Error(String(err))); return; }
@@ -283,6 +283,11 @@ function cmccCaptureNotify(detail) {
 function cmccSleep(ms) {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
+function cmccHardTimeout(promise, ms, label) {
+    return Promise.race([promise, new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error((label || "请求") + "硬超时" + Math.round(ms/1000) + "s")); }, ms);
+    })]);
+}
 
 function cmccPad(n) {
     return n < 10 ? "0" + n : String(n);
@@ -374,8 +379,15 @@ function cmccSave(state) {
     var phone = cmccStatePhone(state);
     var key = phone || CMCC_CUR || "_pending";
     if (phone && all._pending && key !== "_pending") {
-        state = Object.assign({}, all._pending, state);
-        delete all._pending;
+        // 防错号合并（2027-01-02：2238 的福利官 cookie 落 _pending 后被并进 8708）：
+        // 仅抓参上下文（CMCC_CUR 为空/_pending，即刚抓到参数、手机号刚被识别时）
+        // 或 _pending 自带手机号与目标一致时才合并；定时任务按号运行时绝不吞 _pending。
+        var pendPhone = cmccStatePhone(all._pending);
+        var captureCtx = !CMCC_CUR || CMCC_CUR === "_pending";
+        if (pendPhone === phone || (!pendPhone && captureCtx)) {
+            state = Object.assign({}, all._pending, state);
+            delete all._pending;
+        }
     }
     var prev = all[key] || {};
     var merged = Object.assign({}, prev, state);
@@ -540,8 +552,42 @@ function cmccOnRequestBody() {
         }
         var wfUa = cmccHeader(headers, "user-agent");
         if (wfUa) wfPatch.h5Ua = wfUa;
+        // 扩抓参：记录 diyLxWelfareOfficer/* 全部请求的路径+参数名+非秘密参数值，
+        // 用于还原「立即打卡」diyFinishClockIn 真实参数（token/cookie 只存会话不进日志）。
+        try {
+            var wfPath = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
+            var wfQuery = {};
+            var wfQs = url.split("?")[1] || "";
+            wfQs.split("&").forEach(function (kv) {
+                var i = kv.indexOf("=");
+                if (i > 0) wfQuery[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1));
+            });
+            var wfBodyObj = null;
+            try { wfBodyObj = JSON.parse(body); } catch (e) {}
+            function wfClean(o) {
+                if (!o || typeof o !== "object") return o == null ? null : String(o).slice(0, 80);
+                var out = {};
+                Object.keys(o).slice(0, 30).forEach(function (k) {
+                    var v = o[k];
+                    if (/token|cookie|session|phone|uid|ticket|auth|password/i.test(k)) out[k] = "[redacted len=" + String(v == null ? "" : v).length + "]";
+                    else if (v && typeof v === "object") out[k] = wfClean(v);
+                    else out[k] = String(v == null ? "" : v).slice(0, 120);
+                });
+                return out;
+            }
+            var wfLog = Array.isArray(cmccLoad().lxwReqLog) ? cmccLoad().lxwReqLog.slice() : [];
+            wfLog.push({
+                at: Date.now(), path: wfPath,
+                query: wfClean(wfQuery), body: wfClean(wfBodyObj),
+                bodyKeys: wfBodyObj ? Object.keys(wfBodyObj) : [],
+                refererPath: wfRef ? wfRef.replace(/^https?:\/\/[^/]+/, "").split("?")[0] : ""
+            });
+            wfPatch.lxwReqLog = wfLog.slice(-30);
+            if (/diyFinishClockIn/.test(wfPath)) wfPatch.lxwFinishCapture = wfLog[wfLog.length - 1];
+        } catch (e) {}
         var hadWf = !!cmccLoad().lxwCookie;
         cmccUpdate(wfPatch);
+        if (/diyFinishClockIn/.test(url)) cmccCaptureNotify("已抓到立即打卡请求参数");
         cmccLearnParams(url, wfRef);
         if (wfPatch.lxwCookie && !hadWf) cmccCaptureNotify("灵犀福利官参数已获取，每天自动打卡");
         return;
@@ -2988,7 +3034,7 @@ async function lxChatSendTpl(st, text) {
         headers[k] = st.lxChatHeaders[k];
     });
     try {
-        var resp = await $task.fetch({ url: st.lxChatUrl, method: "POST", headers: headers, body: JSON.stringify(obj) });
+        var resp = await cmccHardTimeout($task.fetch({ url: st.lxChatUrl, method: "POST", headers: headers, body: JSON.stringify(obj), timeout: 20000 }), 25000, "灵犀对话");
         return { status: Number(resp.statusCode || 0), body: String(resp.body || "") };
     } catch (e) { return { err: cmccError(e) }; }
 }
@@ -3112,7 +3158,8 @@ async function lxChatSend(st, text) {
             },
             msg: text
         };
-        var resp = await $task.fetch({
+        var resp = await cmccHardTimeout($task.fetch({
+            timeout: 20000,
             url: st.lxChatUrl || "https://h.app.coc.10086.cn/lingxi/api/v1/chat",
             method: "POST",
             headers: {
@@ -3126,14 +3173,22 @@ async function lxChatSend(st, text) {
                 "sdkappkey": "zgydAppSDK"
             },
             body: JSON.stringify(obj)
-        });
+        }), 25000, "灵犀对话");
         return { status: Number(resp.statusCode || 0), body: String(resp.body || "") };
     }
+    async function sendRetry(authCode, jsessionid) {
+        try { return await sendOnce(authCode, jsessionid); }
+        catch (e) {
+            cmccLog("灵犀对话失败重试一次: " + cmccError(e));
+            await cmccSleep(2000);
+            return await sendOnce(authCode, jsessionid);
+        }
+    }
     try {
-        var r = await sendOnce(mint.authCode, mint.jsessionid);
+        var r = await sendRetry(mint.authCode, mint.jsessionid);
         if (r.status === 401 || /鉴权异常|"code":401/.test(r.body)) {
             var mint2 = await lxMintAuthCode(st);
-            if (!mint2.err) r = await sendOnce(mint2.authCode, mint2.jsessionid);
+            if (!mint2.err) r = await sendRetry(mint2.authCode, mint2.jsessionid);
         }
         if (r.status >= 200 && r.status < 300 && !/鉴权异常|"code":401/.test(r.body)) {
             r.via = "现构造";
