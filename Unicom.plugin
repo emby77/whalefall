@@ -1,0 +1,31 @@
+#!name = 中国联通签到
+#!desc = 联通每日签到+月签礼+签到任务+签到加流量+通通乡村+天天领现金+联通祝福+权益超市+联通云盘+安全管家+联通爱听+沃云手机+区域专区，凭证自动续期，多账号。打开中国联通 App 一次自动抓参，每天 08:15 自动运行。话费券兑换与联通阅读默认关。
+#!author = Whale Fall（原作者 xiaotaiye88 / aliezencore 青龙版）
+#!homepage = https://github.com/emby77/whalefall
+#!tag = 签到,中国联通
+#!icon = https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/98/31/a9/9831a9c9-10b2-d431-1b4f-4c7fc4044f1f/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/512x512bb.jpg
+
+[Argument]
+arg1 = switch,true,tag=签到任务
+arg2 = switch,true,tag=抓参
+arg3 = input,"15 8 * * *",tag=定时
+arg4 = switch,true,tag=每日签到/月签/任务
+arg5 = switch,true,tag=通通乡村
+arg6 = switch,true,tag=天天领现金
+arg7 = switch,true,tag=联通祝福
+arg8 = switch,true,tag=权益超市
+arg9 = switch,false,tag=话费券兑换
+arg10 = switch,true,tag=联通云盘
+arg11 = switch,true,tag=安全管家
+arg12 = switch,true,tag=联通爱听
+arg13 = switch,true,tag=沃云手机
+arg14 = switch,true,tag=区域专区
+arg15 = switch,false,tag=联通阅读
+
+[Script]
+http-request ^https?:\/\/(loginxx|m\.client)\.10010\.com\/mobileService\/onLine\.htm script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.2, requires-body=true, timeout=60, tag=联通抓参-续期凭证, enable={arg2}
+http-request ^https?:\/\/(activity|act|m\.client)\.10010\.com\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.2, requires-body=false, timeout=60, tag=联通抓参-活动, enable={arg2}
+cron {arg3} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.2, timeout=1800, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},{arg10},{arg11},{arg12},{arg13},{arg14},{arg15}], tag=中国联通签到, enable={arg1}
+
+[MITM]
+hostname = loginxx.10010.com, m.client.10010.com, activity.10010.com, act.10010.com, epay.10010.com, wocare.unisk.cn, bol.wo.cn, *.pan.wo.cn, uca.wo116114.com, *.woread.com.cn, *.wostore.cn, jf.10010.com
