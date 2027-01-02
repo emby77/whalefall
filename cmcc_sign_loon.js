@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.23
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.24
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -1848,7 +1848,7 @@ async function cmccRunMarkTasks(st) {
                 done = true;
             } else if (r && String(r.msg || "").indexOf("无签名") >= 0) {
                 // 无签名伙伴任务不直接放弃：停留浏览/视频时长后走 finishTask+跳目标页兜底（Ruom:几秒/看视频类也自动做）
-                await cmccSleep(Math.min(Math.max(scan, 6), 15) * 1000);
+                await cmccSleep(Math.min(Math.max(scan, 3), 15) * 1000);
             }
             // 其它失败落到下面 finishTask 逻辑再试
         }
@@ -1860,9 +1860,9 @@ async function cmccRunMarkTasks(st) {
             r = await finish(tid, taskType);
             var msg = (r && r.msg) || "";
             if (r.code !== "SUCCESS" && msg.indexOf("公众号") >= 0) {
-                // 需真实关注公众号，无法代做，立即放弃不重试
+                // finishTask 对外部伙伴任务统一回公众号提示（2027-01-02停留6s实测19个全如此），需外部App/签名无法代做
                 skipped++;
-                lines.push(name + " 跳过（需关注公众号）");
+                lines.push(name + " 跳过（需外部App完成）");
                 await cmccSleep(200 + Math.random() * 300);
                 continue;
             }
@@ -3503,7 +3503,8 @@ async function runWelfareCenter(st,zzOnly){
     }
     if(zzOnly) return lines;
     // 3) 岁末年初任务组(getTaskList scene:0):未完成先share再visit(间隔≥5s,频繁等20s重试一次)后复查
-    var tls=Array.isArray(st.wcTaskIdLists)&&st.wcTaskIdLists.length?st.wcTaskIdLists:[[3327,3328,3317,3269]];
+    var tls=Array.isArray(st.wcTaskIdLists)&&st.wcTaskIdLists.length?st.wcTaskIdLists.slice():[];
+    if(!tls.some(function(x){return Array.isArray(x)&&x.indexOf(3327)>=0;})) tls.push([3327,3328,3317,3269]);
     for(var q=0;q<tls.length;q++){
         if(tls[q].indexOf(3146)>=0) continue; // 周周组已在1.5做
         try{
