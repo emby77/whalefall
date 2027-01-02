@@ -124,4 +124,4 @@ http-response ^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/treasure/en
 http-response ^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/luna/search-block(\?|$) script-path=https://raw.githubusercontent.com/emby77/whalefall/main/qishui-clean.js, tag=汽水音乐-热门搜索推广净化, enable={arg1}, timeout=30, requires-body=true
 
 [MITM]
-hostname = *.qishui.com, beta-luna.douyin.com, webcast-open.douyin.com, tnc*-*.zijieapi.com, ether-pack.pangolin-sdk-toutiao.com, api-access.pangolin-sdk-toutiao*.com, sf*-fe-tos.pglstatp-toutiao.com, lf-cdn-tos.bytescm.com, dig.zjurl.cn, lf-webcast-gr-sourcecdn.bytegecko.com
+hostname = api.qishui.com, api5-lq.qishui.com, conf.qishui.com, beta-luna.douyin.com, webcast-open.douyin.com, tnc*-*.zijieapi.com, ether-pack.pangolin-sdk-toutiao.com, api-access.pangolin-sdk-toutiao*.com, sf*-fe-tos.pglstatp-toutiao.com, lf-cdn-tos.bytescm.com, dig.zjurl.cn, lf-webcast-gr-sourcecdn.bytegecko.com
