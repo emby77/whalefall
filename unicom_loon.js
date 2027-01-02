@@ -1,10 +1,10 @@
-// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.4
+// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.5
 // 来源: 上游 xiaotaiye88/qx-jd-scripts unicom10010.js（签到/月签/任务/通通乡村/onLine续期）
 //       aliezencore/qingLongScripts china-unicom/chinaUnicom.py v1.0.5（天天领现金/联通祝福/权益超市/话费券）
 //       KevinMX/AutoSignMachine（签到加流量 addFlow stepflag）
 // 抓参: 打开中国联通 App 首页/签到页一次（onLine.htm + activity/act 域名 Cookie），多号依次登录重复。
 // 抓包校准 2027-01-02 (3851): onLine.htm 请求含 token_online/reqtime, 响应 code=0 含 token_online+ecs_token+t3_token; App 版本 iphone_c@12.1300; openPlatLineNew/uphone getTokenByTicket 入口实证。3852 无联通请求。活动提交接口本次未出现。
-// v1.1.4 青龙全量移植: 云盘/安全管家/爱听/阅读/沃云手机/区域专区/会员中心积分（纯JS AES/HMAC）。未验证: 全部接口未经真机运行验证。
+// v1.1.5 青龙全量移植: 云盘/安全管家/爱听/阅读/沃云手机/区域专区/会员中心积分（纯JS AES/HMAC）。未验证: 全部接口未经真机运行验证。
 var H5UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 unicom{version:iphone_c@12.1300}";
 var APPUA = "ChinaUnicom4.x/12.13 (com.chinaunicom.mobilebusiness; build:26; iOS 17.0.0) Alamofire/4.7.3 unicom{version:iphone_c@12.1300}";
 var SIGN_REF = "https://img.client.10010.com/SigininApp/index.html?cdncachetime=2994640&channel=";
@@ -86,7 +86,8 @@ function ts(){var d=new Date();function p(n,l){return String(n).padStart(l||2,"0
 async function api(code,data){var body={version:"1",apiCode:code,channelId:APIKEY,transactionId:ts()+randStr(6,"0123456789"),timeStamp:ts(),messageContent:b64encode(JSON.stringify(data||{}))};var parts=Object.keys(body).sort().map(function(k){return k+"="+body[k];});parts.push("sign="+ENC);body.sign=md5hex(parts.join("&"));var form=Object.keys(body).map(function(k){return k+"="+encodeURIComponent(body[k]);}).join("&");var r=(await httpJson({url:"https://wocare.unisk.cn/api/v1/"+code,method:"POST",headers:{"User-Agent":H5UA,"Content-Type":"application/x-www-form-urlencoded"},body:form})).data;if(r&&r.messageContent){try{var dec=JSON.parse(b64decodeToStr(r.messageContent));if(dec.data!==undefined)r.data=dec.data;else r.data=dec;if(dec.resultCode)r.resultCode=dec.resultCode;if(dec.resultMsg)r.resultMsg=dec.resultMsg;}catch(e){}}return r||{};}
 var tr=await openPlat(acct,"https://wocare.unisk.cn/mbh/getToken?channelType="+SVC+"&homePage=home&duanlianjieabc=qAz2m");if(!tr){lines.push("联通祝福:获取Ticket失败");return;}
 var mobile=acct.id&&/^1\d{10}$/.test(acct.id)?acct.id:"";var q="channelType="+SVC+"&type=02&ticket="+encodeURIComponent(tr.ticket)+"&version=android@11.0802&timestamp="+ts()+"&desmobile="+mobile+"&num=0&postage="+randStr(32)+"&homePage=home&duanlianjieabc=qAz2m&userNumber="+mobile;
-var gr=await http({url:"https://wocare.unisk.cn/mbh/getToken?"+q,method:"GET",noRedirect:true,headers:{"User-Agent":H5UA}});var loc=headerOf(gr.headers,"location");var sidM=loc&&loc.match(/[?&](?:sid|uuid)=([^&]+)/);if(!sidM){lines.push("联通祝福:无sid");return;}
+var gr=null;for(var wa=0;wa<2&&!gr;wa++){try{gr=await http({url:"https://wocare.unisk.cn/mbh/getToken?"+q,method:"GET",noRedirect:true,headers:{"User-Agent":H5UA}});}catch(e){if(wa===0)await sleep(2000);else{lines.push("联通祝福:域名解析失败(Empty DNS Response，wocare.unisk.cn在当前DNS下无解析)，跳过");return;}}}
+var loc=headerOf(gr.headers,"location");var sidM=loc&&loc.match(/[?&](?:sid|uuid)=([^&]+)/);if(!sidM){lines.push("联通祝福:无sid(status="+gr.status+")");return;}
 var login=await api("loginmbh",{sid:decodeURIComponent(sidM[1]),channelType:SVC,apiCode:"loginmbh"});if(login.resultCode!=="0000"||!login.data||!login.data.token){lines.push("联通祝福:登录失败("+(login.resultMsg||login.resultCode||"")+")");return;}var token=login.data.token;
 var acts=[{name:"星座配对",id:2},{name:"大转盘",id:3},{name:"盲盒抽奖",id:4}];
 try{var banner=await api("getSpecificityBanner",{token:token,apiCode:"getSpecificityBanner"});if(banner.resultCode==="0000"&&Array.isArray(banner.data))banner.data.forEach(function(b){if(String(b.activityStatus)==="0"&&String(b.isDeleted)==="0"&&b.id)acts.push({name:b.name||("活动"+b.id),id:b.id});});}catch(e){}
@@ -793,7 +794,7 @@ async function securityTask(acct,lines){
     // 2) getAuthToken_sec -> sec_token（脱敏赋值，多形态兼容）
     var r2=await httpJson({url:"https://uca.wo116114.com/api/v1/auth/ticket?"+UCA_Q,method:"POST",headers:{"User-Agent":APP_UA,"Content-Type":"application/json","clientType":"uasp_unicom_applet"},body:JSON.stringify({productId:"",type:1,ticket:ticket1})});
     var d2=r2.data&&r2.data.data;
-    secToken=typeof d2==="string"?d2:((d2&&(d2.token||d2.authToken||d2.accessToken))||"");
+    secToken=typeof d2==="string"?d2:((d2&&(d2.access_token||d2.token||d2.authToken||d2.accessToken))||"");
     if(!secToken){lines.push("安全管家:获取auth token失败("+(r2.data&&(r2.data.msg||r2.data.code)||"无响应")+")");return;}
     // 3) getTicketForJF_sec -> 积分 ticket + page/query 预热两次取 _jea_id（源码即调两次）
     var r3=await httpJson({url:"https://uca.wo116114.com/api/v1/auth/getTicket?"+UCA_Q,method:"POST",headers:{"User-Agent":APP_UA,"Content-Type":"application/json","auth-sa-token":secToken,"clientType":"uasp_unicom_applet"},body:JSON.stringify({productId:"91311616",phone:mobile})});
@@ -899,7 +900,7 @@ async function aitingTask(acct,lines){
     var ru=await httpJson({url:uloginUrl,method:"GET",headers:Object.assign(reqHeaders(),{"User-Agent":"okhttp/4.9.0"})});
     var msg=(ru.data&&ru.data.code==="0000"&&ru.data.message)||null;
     if(msg){bizToken=msg.token||"";baseUserid=msg.userid||baseUserid;if(msg.accountinfo){bizToken=msg.accountinfo.token||bizToken;baseUserid=msg.accountinfo.userid||baseUserid;}}
-    if(!bizToken){lines.push("联通爱听:业务登录失败("+(ru.data&&(ru.data.message&&ru.data.message.msg||ru.data.code)||"无响应")+")");return;}
+    if(!bizToken){var um=ru.data&&(typeof ru.data.message==="string"?ru.data.message:(ru.data.message&&ru.data.message.msg))||ru.data&&ru.data.code||"无响应";lines.push("联通爱听:业务登录失败("+um+(String(ru.data&&ru.data.code)==="9999"?"，沃阅读登录已成功但爱听业务未登录，需先在联通App/沃阅读开通爱听一次":"")+")");return;}
     // 3) getInfoTicket -> 积分 ticket
     var tts=String(Date.now());
     var rt=await httpJson({url:SA_AT_BASE+"/activity/rest/unicom/points/getInfoTicket",method:"POST",headers:Object.assign(reqHeaders(),{"Content-Type":"application/json"}),body:JSON.stringify({sign:saAtSign({token:bizToken,timestamp:tts,userid:baseUserid},SA_AT_SIGN_API),timestamp:tts,token:bizToken,userid:baseUserid})});
@@ -1129,8 +1130,9 @@ async function wostoreTask(acct,lines){
       method:"POST",headers:{"Origin":"https://h5forphone.wostore.cn","Content-Type":"application/json","User-Agent":H5UA},
       body:wrrJsonAscii(body1)})).data;
     if(!r1||String(r1.code)!=="0"){lines.push("沃云手机:登录第一步失败("+(r1&&(r1.msg||r1.code)||"无响应")+")");return;}
-    var redirect=(r1.data||{}).url||"",tm=redirect.match(/token=([^&]+)/);
-    if(!tm){lines.push(/protocol|sign/.test(redirect)?"沃云手机:未开通业务,跳过":"沃云手机:无法提取Token");return;}
+    var redirect=(r1.data||{}).url||"",tm=redirect.match(/[?&#]token=([^&]+)/);
+    if(!tm&&(r1.data&&(r1.data.token||r1.data.accessToken)))tm=[null,r1.data.token||r1.data.accessToken];
+    if(!tm){lines.push(/protocol|sign/.test(redirect)?"沃云手机:未开通业务,跳过":"沃云手机:入口已迁移("+((redirect.match(/^https?:\/\/([^\/]+)/)||[])[1]||"未知域名")+"，sendUphoneFlag="+((r1.data||{}).sendUphoneFlag||"")+")无Token参数,跳过");return;}
     var firstToken=decodeURIComponent(tm[1]);
     await sleep(1000);
     var r2=(await httpJson({url:"https://uphone.wostore.cn/h5api/activity-service/user/login",method:"POST",
@@ -1282,10 +1284,11 @@ async function wrrYunnanTask(acct,lines){
     for(var k in (extra||{}))h[k]=extra[k];return h;}
   function signed(token,payload){return yh(token,{"Origin":YN_BASE,"accessKeyId":YN_ACCESS_KEY,
     "time":String(Date.now()),"sign":wrrYnSign(payload)});}
+  var ynCk="";try{var pg=await http({url:YN_TO_URL+"&ticket="+encodeURIComponent(tr.ticket),method:"GET",headers:{"User-Agent":YN_UA,"Accept":"text/html,application/xhtml+xml"}});ynCk=String(headerOf(pg.headers,"set-cookie")||"").split(/,(?=[^;,]+=)/).map(function(x){return x.split(";")[0].trim();}).filter(Boolean).join("; ");}catch(e){}
   var gr=await httpJson({url:YN_BASE+"/2b2c-mobile/getPhoneNumber?ticket="+encodeURIComponent(tr.ticket),
-    method:"GET",headers:yh(null,{"Content-Type":"application/json;charset=gb2312"})});
+    method:"GET",headers:yh(null,{"Accept":"application/json, text/plain, */*","Referer":YN_TO_URL,"Cookie":ynCk})});
   var token=headerOf(gr.resp.headers,"token")||(gr.data&&(gr.data.token||(gr.data.data||{}).token));
-  if(!token){lines.push("云南生活:获取token失败");return;}
+  if(!token){lines.push("云南生活:获取token失败(status="+gr.resp.status+(gr.resp.status===412?"，WAF拦截":"")+")");return;}
   if(String(token).indexOf("Bearer ")!==0)token="Bearer "+token;
   var out=[];
   for(var i=0;i<YN_TASKS.length;i++){var task=YN_TASKS[i];
