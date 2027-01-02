@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.8
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.9
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -3191,7 +3191,7 @@ async function runWelfareCenter(st){
             var gr2=await gpAward(gpActs[g],null);
             if(!gr2.json||gr2.json.code==="GOTO_LOGIN"||/登录/.test((gr2.json&&gr2.json.msg)||"")){
                 try{
-                    var sess=await wedEstablish(st,CMCC_BASE+"/qwhdhub/giveprize/"+gpActs[g].id);
+                    var sess=await wedEstablish(st,CMCC_BASE+"/qwhdhub/diy-client/1126037461");
                     gr2=await gpAward(gpActs[g],sess.cookie);
                 }catch(e){ lines.push(gpActs[g].name+"自登录失败:"+cmccError(e)); continue; }
             }
@@ -3209,6 +3209,13 @@ async function runWelfareCenter(st){
         else if(st.wcToken) gh.phone=st.wcToken;
         var gr=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/growth/query",method:"POST",headers:gh,body:JSON.stringify({touchCode:"P00000003559",provinceCode:String((st.base&&st.base.provinceCode)||"871")})});
         var gj=null; try{gj=JSON.parse(gr.body||"");}catch(e){}
+        if(!(gj&&gj.success)&&(st.appToken||st.tpl)){
+            try{ var gtk=await seedToken(st,cmccStatePhone(st));
+                if(gtk&&gtk.token){ gh.phone=gtk.token; delete gh.Cookie; delete gh.cookie;
+                    gr=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/growth/query",method:"POST",headers:gh,body:JSON.stringify({touchCode:"P00000003559",provinceCode:String((st.base&&st.base.provinceCode)||"871")})});
+                    try{gj=JSON.parse(gr.body||"");}catch(e){} }
+            }catch(e){}
+        }
         if(gj&&gj.success) lines.push("网龄回馈:等级"+(((gj.data||{}).level)||"?")+"（无领取提交，疑似自动到账）");
         else lines.push("网龄回馈:查询失败("+((gj&&(gj.code||gj.resultCode))||gr.statusCode)+" "+((gj&&gj.msg)||"")+")");
     }catch(e){ lines.push("网龄回馈失败:"+cmccError(e)); }
@@ -3508,7 +3515,8 @@ async function ynRunAccount(label, key, acc) {
     var refreshed = await ynRefreshSession(key, acc);
     var ck = refreshed.cookie;
     ynLog(label + " 保活 flag=" + refreshed.flag);
-    if (refreshed.flag === false) {
+    if (refreshed.flag === false && (!acc.ynMintAt || Date.now() - Number(acc.ynMintAt) > 20 * 3600 * 1000)) {
+        acc.ynMintAt = Date.now();
         var minted = await ynMintByMainCk(label, key, acc);
         if (minted) { ck = minted.cookie; refreshed = minted; }
     }
