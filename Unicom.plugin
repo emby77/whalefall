@@ -12,7 +12,7 @@ arg3 = input,"15 8 * * *",tag=定时
 arg4 = switch,true,tag=每日签到/月签/任务
 arg5 = switch,true,tag=通通乡村
 arg6 = switch,true,tag=天天领现金
-arg7 = switch,true,tag=联通祝福
+arg7 = switch,false,tag=联通祝福(域名已下线)
 arg8 = switch,true,tag=权益超市
 arg9 = switch,false,tag=话费券兑换
 arg10 = switch,true,tag=联通云盘
