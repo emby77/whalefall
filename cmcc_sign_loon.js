@@ -3520,6 +3520,41 @@ async function cmccRunOne(opts) {
         cmccNotify(sections[0] || "灵犀口令完成", sections.slice(1).join("\n"));
         return;
     }
+    if (opts.signOnlyTask) {
+        try { sections.push((await cmccTaskOne()).join("，")); }
+        catch (e) { sections.push("签到失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "签到完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.wedOnly) {
+        try { sections.push((await runWed(cmccLoad())).join("，")); }
+        catch (e) { sections.push("周三充值日失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "周三充值日完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.gamesOnly) {
+        try { sections.push((await runGames(cmccLoad(), opts)).join("，")); }
+        catch (e) { sections.push("周末拓展失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "周末拓展完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.aibeanOnly) {
+        try { sections.push("AI豆任务：" + (await cmccTasksRunOne()).join("，")); }
+        catch (e) { sections.push("AI豆任务失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "AI豆任务完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.seedOnly) {
+        try { sections.push("AI豆苗：" + await seedRunOne()); }
+        catch (e) { sections.push("AI豆苗失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "AI豆苗完成", sections.slice(1).join("\n"));
+        return;
+    }
     if (opts.welfareOnly) {
         try { sections.push((await runWelfareCenter(cmccLoad())).join("，")); }
         catch (e) { sections.push("福利中心失败：" + cmccError(e)); }
@@ -4092,14 +4127,22 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
         if (__a.mode === 'lxwelfare') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true }; }
         if (__a.mode === 'welfare') { __opts = { welfareOnly:true }; }
+        if (__a.mode === 'signonly') { __opts = { signOnlyTask:true }; }
+        if (__a.mode === 'wed') { __opts = { wedOnly:true }; }
+        if (__a.mode === 'games') { __opts = { gamesOnly:true, satGame: __opts.satGame, weekendDraw: __opts.weekendDraw }; }
+        if (__a.mode === 'aibean') { __opts = { aibeanOnly:true }; }
+        if (__a.mode === 'seed') { __opts = { seedOnly:true }; }
         if (__a.mode === 'ynturn') { __opts = { ynturnOnly:true, ynTurn:true }; }
         if (__a.mode === 'ynkeep') { __opts = { ynkeepOnly:true, ynTurn:true }; }
         if (__a.mode === 'sign') { /* 每日签到也跑周末拓展任务/抽奖（代币任务是每日的），不再关 games */ }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
         if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false, ynTurn: true };
-        else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
-        else if (__mode === "games") __opts = { wed: false, games: true };
+        else if (__mode === "wed") __opts = { wedOnly:true };
+        else if (__mode === "games") __opts = { gamesOnly:true, satGame:true, weekendDraw:true };
+        else if (__mode === "signonly") __opts = { signOnlyTask:true };
+        else if (__mode === "aibean") __opts = { aibeanOnly:true };
+        else if (__mode === "seed") __opts = { seedOnly:true };
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame:true, weekendDraw:true };
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
         else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
