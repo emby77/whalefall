@@ -23,9 +23,9 @@ arg14 = switch,true,tag=区域专区(新疆/河南/云南)
 arg15 = switch,false,tag=联通阅读
 
 [Script]
-http-request ^https?:\/\/(loginxx|m\.client)\.10010\.com\/mobileService\/onLine\.htm script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.0, requires-body=true, timeout=60, tag=联通抓参-续期凭证, enable={arg2}
-http-request ^https?:\/\/(activity|act|m\.client)\.10010\.com\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.0, requires-body=false, timeout=60, tag=联通抓参-活动, enable={arg2}
-cron {arg3} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.0, timeout=1800, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},{arg10},{arg11},{arg12},{arg13},{arg14},{arg15}], tag=中国联通签到, enable={arg1}
+http-request ^https?:\/\/(loginxx|m\.client)\.10010\.com\/mobileService\/onLine\.htm script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.1, requires-body=true, timeout=60, tag=联通抓参-续期凭证, enable={arg2}
+http-request ^https?:\/\/(activity|act|m\.client)\.10010\.com\/ script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.1, requires-body=false, timeout=60, tag=联通抓参-活动, enable={arg2}
+cron {arg3} script-path=https://raw.githubusercontent.com/emby77/whalefall/main/unicom_loon.js?v=1.1.1, timeout=1800, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},{arg10},{arg11},{arg12},{arg13},{arg14},{arg15}], tag=中国联通签到, enable={arg1}
 
 [MITM]
 hostname = loginxx.10010.com, m.client.10010.com, activity.10010.com, act.10010.com, epay.10010.com, wocare.unisk.cn, contact.bol.wo.cn, backward.bol.wo.cn, m.jf.10010.com, panservice.mail.wo.cn, tjupload.pan.wo.cn, s.pan.wo.cn, uca.wo116114.com, pcc.woread.com.cn, 10010.woread.com.cn, member.zlhz.wostore.cn, uphone.wostore.cn, h5forphone.wostore.cn, zy100.xj169.com, app.shangdu.com, wsm.wx.yn10010.com
