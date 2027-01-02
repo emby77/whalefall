@@ -3235,7 +3235,7 @@ async function runLxWelfare(st) {
 
 
 // 福利中心活动（cmpp 通用抽奖/签到/领奖，多账号循环内每号跑）
-var WC_ACTS=[{id:18114,name:"日日领好礼兑换",cap:10,channelNo:"P00000131250",referer:"271rrlhlbld",wtAc:"P00000131250_"},{id:18007,name:"岁末年初拆红包",cap:5,channelNo:"P00000152630",referer:"271rrlhlbld&26smncld",wtAc:"P00000131250_"},{id:18117,name:"月月刮惊喜",cap:10},{id:17761,name:"一豆赢惊喜",cap:3}];
+var WC_ACTS=[{id:17765,name:"周周有好礼拆红包",cap:10,channelNo:"P00000125599",referer:"zzcj3",wtAc:"P00000125599_"},{id:16096,name:"网龄惊喜礼",cap:3,channelNo:"P00000122499",referer:"wljxmh",wtAc:"P00000122499_"},{id:18114,name:"日日领好礼兑换",cap:10,channelNo:"P00000131250",referer:"271rrlhlbld",wtAc:"P00000131250_"},{id:18007,name:"岁末年初拆红包",cap:5,channelNo:"P00000152630",referer:"271rrlhlbld&26smncld",wtAc:"P00000131250_"},{id:18117,name:"月月刮惊喜",cap:10},{id:17761,name:"一豆赢惊喜",cap:3}];
 var WC_SIGN_DEFS={3370:{name:"日日领好礼签到",channelCode:"P00000131250",wtAc:"P00000131250_"}};
 async function wcApi(st,path,body){
     // 优先抓参模板；无模板/失效时用豆苗同款 dev.coc SSO 自登录（seedToken->phone头），不再依赖进页抓参
@@ -3285,6 +3285,23 @@ async function runWelfareCenter(st){
             else lines.push(def.name+":签到失败("+(sr.resultCode||"")+" "+(sr.msg||"")+")");
         }catch(e){ lines.push(def.name+"失败:"+cmccError(e)); }
     }
+    // 1.5) 周周有好礼浏览任务组(3144-3151,全是浏览类):visit做掉赚拆红包机会,再走下面抽奖
+    try{
+        var zzIds=[3146,3144,3145,3151,3148,3150,3149,3147];
+        var ztl=await wcApi(st,"task/getTaskList",{taskIdList:zzIds,scene:0,moduleSource:0,queryType:0});
+        var zvos=((ztl.data||{}).taskQueryTimeVOS)||[];
+        if(zvos.length){
+            var ztodo=zvos.filter(function(v){return (v.completedNum||0)<(v.totalNum||1);});
+            for(var zv=0;zv<ztodo.length;zv++){
+                var zr=await wcApi(st,"task/visit",{channelCode:"P00000125599",visitUrl:"zzcj3",taskId:ztodo[zv].taskId});
+                if(/访问过于频繁/.test(JSON.stringify(zr||{}))){ await cmccSleep(20000); zr=await wcApi(st,"task/visit",{channelCode:"P00000125599",visitUrl:"zzcj3",taskId:ztodo[zv].taskId}); }
+                if(zv<ztodo.length-1) await cmccSleep(5200);
+            }
+            if(ztodo.length){ await cmccSleep(2000); ztl=await wcApi(st,"task/getTaskList",{taskIdList:zzIds,scene:0,moduleSource:0,queryType:0}); zvos=((ztl.data||{}).taskQueryTimeVOS)||zvos; }
+            var zdone=zvos.filter(function(v){return (v.completedNum||0)>=(v.totalNum||1);}).length;
+            lines.push("周周有好礼浏览任务:已完成"+zdone+"/"+zvos.length);
+        }
+    }catch(e){ lines.push("周周有好礼任务失败:"+cmccError(e)); }
     // 2) cmpp抽奖:查次数->currentLottery资格检查->lottery真抽->receivePrize领奖(抓包3832确认,旧版误把检查当抽奖)
     var acts=WC_ACTS.slice();
     (Array.isArray(st.wcActivityIds)?st.wcActivityIds:[]).forEach(function(id){ if(!acts.some(function(a){return a.id===id;})) acts.push({id:id,name:"福利中心活动"+id,cap:10}); });
@@ -3324,6 +3341,7 @@ async function runWelfareCenter(st){
     // 3) 岁末年初任务组(getTaskList scene:0):未完成先share再visit(间隔≥5s,频繁等20s重试一次)后复查
     var tls=Array.isArray(st.wcTaskIdLists)&&st.wcTaskIdLists.length?st.wcTaskIdLists:[[3327,3328,3317,3269]];
     for(var q=0;q<tls.length;q++){
+        if(tls[q].indexOf(3146)>=0) continue; // 周周组已在1.5做
         try{
             var tl=await wcApi(st,"task/getTaskList",{taskIdList:tls[q],scene:0,moduleSource:0,queryType:0});
             var vos=((tl.data||{}).taskQueryTimeVOS)||[];
@@ -3392,9 +3410,32 @@ async function runWelfareCenter(st){
                     try{gj=JSON.parse(gr.body||"");}catch(e){} }
             }catch(e){}
         }
-        if(gj&&gj.code==0) lines.push("网龄回馈:等级"+(((gj.data||{}).level)||"?")+"（无领取提交，疑似自动到账）");
-        else if(gj&&gj.code==40) lines.push("网龄回馈:网龄会话过期，进网龄页一次刷新");
-        else lines.push("网龄回馈:查询失败("+((gj&&(gj.code||gj.resultCode))||gr.statusCode)+" "+((gj&&gj.msg)||"")+")");
+        if(gj&&gj.code==0){
+            lines.push("网龄成长计划:等级"+(((gj.data||{}).level)||"?"));
+            // 月月领权益1GB流量月包券(activityId5):templatePrize领取,已领服务端拒绝不重复
+            try{
+                var tp=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/prize/templatePrize",method:"POST",headers:gh,body:JSON.stringify({activityId:"1920407540822495232",provinceCode:String((st.base&&st.base.provinceCode)||"871"),jsonExtParam:JSON.stringify({touchCode:gTouch})})});
+                var tj=null; try{tj=JSON.parse(tp.body||"");}catch(e){}
+                if(tj&&tj.code==0) lines.push("网龄月月领:1GB流量月包券领取成功");
+                else lines.push("网龄月月领1GB:"+(((tj&&(tj.message||tj.msg))||("code "+(tj&&tj.code)))||"").slice(0,40));
+            }catch(e){ lines.push("网龄月月领失败:"+cmccError(e)); }
+            // 惊喜礼剩余次数(16096,canvas盲盒;cmpp次数为0时以此为准报数)
+            try{
+                var rq=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/prize/remainingQueryTimes",method:"POST",headers:gh,body:JSON.stringify({activityIds:["16096"]})});
+                var rj=null; try{rj=JSON.parse(rq.body||"");}catch(e){}
+                var remainNum=((((rj||{}).data||{}).contractRoot||{}).body||{}).data;
+                remainNum=remainNum&&remainNum[0]&&remainNum[0].remainNum;
+                if(remainNum!=null) lines.push("网龄惊喜礼:剩余"+remainNum+"次机会");
+            }catch(e){}
+            // 生日礼:生日月才可领
+            try{
+                var ui=await $task.fetch({url:"https://dev.coc.10086.cn/coc/activities/common/queryUserInfo",method:"POST",headers:gh,body:"{}"});
+                var uj=null; try{uj=JSON.parse(ui.body||"");}catch(e){}
+                if(uj&&uj.code==0&&uj.data) lines.push("网龄生日礼:"+(uj.data.isBirthMonth?"本月可领取，进网龄页领":"本月不可领取"));
+            }catch(e){}
+        }
+        else if(gj&&gj.code==40) lines.push("网龄成长计划:会话过期，进网龄页一次刷新");
+        else lines.push("网龄成长计划:查询失败("+((gj&&(gj.code||gj.resultCode))||gr.statusCode)+" "+((gj&&gj.msg)||"")+")");
     }catch(e){ lines.push("网龄回馈失败:"+cmccError(e)); }
     if(st.wcQqtHeaders){
         try{
@@ -3416,7 +3457,9 @@ async function runWelfareCenter(st){
                 return /已签/.test(String(jj.msg||jj.message||""));
             }
             var qi=await qqtCall("GET","sign/info");
-            if(!qi.json) lines.push("全球通/星动:查询失败(HTTP "+qi.status+")，进星动页一次抓会话");
+            var qqtIneligible=!!(qi.json&&/仅全球通|银卡|普卡/.test(String(qi.json.msg||qi.json.message||"")));
+            if(qqtIneligible.test(String(qi.json.msg||qi.json.message||""))) lines.push("全球通星动日:云南需银卡及以上，当前不参与");
+            else if(!qi.json) lines.push("全球通/星动:查询失败(HTTP "+qi.status+")，进星动页一次抓会话");
             else if(qqtSigned(qi.json)) lines.push("全球通/星动:今日已签");
             else{
                 var qs=await qqtCall("POST","sign/sign",{sspid:"66013"});
@@ -3424,6 +3467,7 @@ async function runWelfareCenter(st){
                 if(qqtSigned(qi2.json)) lines.push("全球通/星动:签到成功");
                 else lines.push("全球通/星动:签到未确认("+(((qs.json&&(qs.json.msg||qs.json.message||qs.json.code))||qs.status))+")");
             }
+            if(!qqtIneligible){
             var lb=await qqtCall("GET","luckBox/status?channelCode=75728&type=1");
             var ld=(lb.json&&lb.json.data)||lb.json||{};
             var remain=parseInt(ld.drawRemain!=null?ld.drawRemain:(ld.remainTimes!=null?ld.remainTimes:ld.drawTimes),10);
@@ -3443,9 +3487,10 @@ async function runWelfareCenter(st){
             var ir=await qqtCall("GET","member/func/queryIndexReceive.do");
             var ij=ir.json;
             if(ij) lines.push("全球通可领次数:"+(((ij.data||ij).enjoycollectabletimes)||0));
+            }
         }catch(e){ lines.push("全球通/星动失败:"+cmccError(e)); }
     } else {
-        lines.push("全球通/星动:未抓参，进星动页一次抓会话");
+        lines.push("全球通星动日:云南需银卡及以上，未抓到会话（不 eligible 时忽略）");
     }
     return lines;
 }
