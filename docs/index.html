@@ -163,10 +163,10 @@ var PLUGINS = [
     "id": "cmcc-sign",
     "name": "中国移动签到",
     "letter": "移",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#2f8fd0,#1c6fb8)",
     "schedule": "每天 08:05",
-    "version": "v2.3.0",
+    "version": "v2.5.24",
     "updated": "2026-12-25",
     "category": "签到",
     "desc": "中国移动 App 签到有礼自动签到：每天 08:05 签到并领取累计任务奖励，CK 失效自动刷新，风控静默期自动等待。Loon 版支持多账号（按手机号分账号抓参、依次签到），QX 版为单账号。含周三充值日打卡、周末拓展活动（周六游戏中心/追剧领福利/玩游戏抽话费）、AI豆任务、AI豆苗养成记；AI豆兑换话费券与限时秒杀默认关（关时只查余额/活动，豆够了自己开兑换）。插件内有独立开关，每个号只发一条汇总通知。基于 ZenmoFeiShi/Qx 适配，活动移植自 mli84。",
@@ -182,19 +182,19 @@ var PLUGINS = [
       "note": "多账号版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/cmcc-sign.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/cmcc-sign.conf",
       "note": "鲸落版，多账号全活动",
-      "task": "5 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/cmcc_sign_loon.js?v=2.3.8, tag=中国移动签到, enabled=true"
+      "task": "5 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-sign.js, tag=中国移动签到, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n5 12 * * 6 https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-draw.js, tag=中国移动周六抽奖, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n5 9 * * 0 https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-draw.js, tag=中国移动周日抽奖, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n58 7 * * 3 https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-wedgrab.js, tag=中国移动周三抢券, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n50 9 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-lxword.js, tag=中国移动灵犀口令抢券, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n10 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-lxwelfare.js, tag=中国移动灵犀福利官, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n20 */6 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-ynkeep.js, tag=天天大转盘保活, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-signonly.js, tag=单跑-只签到, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-wed.js, tag=单跑-周三充值日, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-games.js, tag=单跑-周末拓展/游戏中心, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-aibean.js, tag=单跑-AI豆任务, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-seed.js, tag=单跑-AI豆苗, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-welfare.js, tag=单跑-福利中心, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-zhouzhou.js, tag=单跑-周周有好礼, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-lxword-2.js, tag=单跑-灵犀口令, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-lxwelfare-2.js, tag=单跑-灵犀福利官, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false\n0 0 1 1 * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/cmcc-sign-ynturn.js, tag=单跑-天天大转盘, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=false"
     }
   },
   {
     "id": "unicom-sign",
     "name": "中国联通签到",
     "letter": "联",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/98/31/a9/9831a9c9-10b2-d431-1b4f-4c7fc4044f1f/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#e60012,#e60012)",
     "schedule": "15 8 * * *",
-    "version": "v1.0.0",
+    "version": "v1.2.1",
     "updated": "2026-12-25",
     "category": "签到",
     "desc": "联通每日签到+月签礼+签到任务+通通乡村，凭证自动续期。原作者 xiaotaiye88。",
@@ -210,15 +210,15 @@ var PLUGINS = [
       "note": "鲸落版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/unicom.snippet",
-      "task": "15 8 * * * https://raw.githubusercontent.com/xiaotaiye88/qx-jd-scripts/master/unicom10010.js, tag=中国联通签到, enabled=true"
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/unicom.conf",
+      "task": "15 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/unicom-arg1.js, tag=中国联通签到, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/98/31/a9/9831a9c9-10b2-d431-1b4f-4c7fc4044f1f/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "telecom-draw",
     "name": "中国电信会员抽奖",
     "letter": "电",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/cd/8b/a7/cd8ba720-a9b2-6d93-668d-6cf2b111372d/AppIcon-0-0-1x_U007ephone-0-1-0-sRGB-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#004ea2,#004ea2)",
     "schedule": "0 9 * * *",
     "version": "v1.0.0",
@@ -237,15 +237,15 @@ var PLUGINS = [
       "note": "鲸落版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/telecom.snippet",
-      "task": "0 9 * * * https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/telecom/telecom_draw.js, tag=电信会员抽奖, enabled=true"
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/telecom.conf",
+      "task": "0 9 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/telecom-draw.js, tag=电信会员抽奖, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/cd/8b/a7/cd8ba720-a9b2-6d93-668d-6cf2b111372d/AppIcon-0-0-1x_U007ephone-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "pdddk",
     "name": "拼多多打卡",
     "letter": "打",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/d3/aa/00d3aa9c-1fea-f0e3-ed78-35281d186f82/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#e02e24,#c81e1e)",
     "schedule": "每天 08:18",
     "version": "v1.0.0",
@@ -264,16 +264,16 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/pdddk.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/pdd-sign.conf",
       "note": "脚本来自原作者",
-      "task": "18 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pdddk.js?v=1.2.0, tag=拼多多打卡, enabled=true"
+      "task": "18 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/pdddk.js, tag=拼多多打卡, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/d3/aa/00d3aa9c-1fea-f0e3-ed78-35281d186f82/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "pdd-manor",
     "name": "拼多多多多果园",
     "letter": "果",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/d3/aa/00d3aa9c-1fea-f0e3-ed78-35281d186f82/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#e02e24,#e02e24)",
     "schedule": "30 7,12,19 * * *",
     "version": "v1.0.0",
@@ -292,15 +292,15 @@ var PLUGINS = [
       "note": "鲸落版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/pdd-manor.snippet",
-      "task": "30 7,12,19 * * * https://raw.githubusercontent.com/xiaotaiye88/qx-jd-scripts/master/pdd_manor.js, tag=多多果园, enabled=true"
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/pdd-manor.conf",
+      "task": "30 7,12,19 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/pdd-manor-arg1.js, tag=多多果园, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/d3/aa/00d3aa9c-1fea-f0e3-ed78-35281d186f82/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "jd-dwapp",
     "name": "京东积分换话费",
     "letter": "京",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c8/bd/b9/c8bdb98a-7a65-0296-8359-5bc479668328/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#e2231a,#b8160f)",
     "schedule": "每天 02:38 / 15:38",
     "version": "v1.0.0",
@@ -319,16 +319,16 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/jd-dwapp.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/jd-dwapp.conf",
       "note": "脚本来自原作者",
-      "task": "38 2,15 * * * https://raw.githubusercontent.com/xiaotaiye88/qx-jd-scripts/master/scripts/jd_dwapp.qx.js?v=v202611260704, tag=积分换话费, enabled=true"
+      "task": "38 2,15 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/jd-dwapp.js, tag=京东积分换话费, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c8/bd/b9/c8bdb98a-7a65-0296-8359-5bc479668328/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "qqmusic",
     "name": "QQ音乐签到",
     "letter": "音",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9c/36/a3/9c36a3bf-36f8-beac-3ff4-eb0352093abd/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#31c27c,#1a9e5c)",
     "schedule": "每 5 分钟",
     "version": "v1.0.0",
@@ -347,16 +347,16 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/qqmusic.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/qqmusic.conf",
       "note": "脚本来自原作者",
-      "task": "0,5,10,15,20,25,30,35,40,45,50,55 * * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/qqmusic.js?v=2.0.1, tag=QQ音乐全部任务, enabled=true"
+      "task": "0,5,10,15,20,25,30,35,40,45,50,55 * * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/qqmusic.js, tag=QQ音乐签到任务, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9c/36/a3/9c36a3bf-36f8-beac-3ff4-eb0352093abd/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "pingme-wetalk",
     "name": "PingMe & WeTalk 签到",
     "letter": "P",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple126/v4/ee/7a/87/ee7a8741-3d75-66f4-009c-14e0ab30475b/AppIcon-0-0-1x_U007emarketing-0-0-0-7-0-0-sRGB-0-0-0-GLES2_U002c0-512MB-85-220-0-0.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#7b5cd6,#5a3ec8)",
     "schedule": "每天 08:25 / 08:55",
     "version": "v1.0.0",
@@ -375,16 +375,16 @@ var PLUGINS = [
       "note": "双 App 合并版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/pingme.snippet",
-      "note": "PingMe 重写；WeTalk 重写见仓库 docs/qx/wetalk.snippet",
-      "task": "25 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pingme.js?v=1.0.1, tag=PingMe签到与5次视频, enabled=true\n55 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/wetalk.js?v=1.0.1, tag=WeTalk签到与5次视频, enabled=true"
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/pingme-wetalk.conf",
+      "note": "QuanX 版（PingMe+WeTalk 合并）",
+      "task": "25 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/pingme-wetalk-pingme.js, tag=PingMe签到任务, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple126/v4/ee/7a/87/ee7a8741-3d75-66f4-009c-14e0ab30475b/AppIcon-0-0-1x_U007emarketing-0-0-0-7-0-0-sRGB-0-0-0-GLES2_U002c0-512MB-85-220-0-0.png/512x512bb.jpg, enabled=true\n55 8 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/pingme-wetalk-wetalk.js, tag=WeTalk签到任务, img-url=https://is1-ssl.mzstatic.com/image/thumb/Purple126/v4/ee/7a/87/ee7a8741-3d75-66f4-009c-14e0ab30475b/AppIcon-0-0-1x_U007emarketing-0-0-0-7-0-0-sRGB-0-0-0-GLES2_U002c0-512MB-85-220-0-0.png/512x512bb.jpg, enabled=true"
     }
   },
   {
     "id": "cmcc-ad-clean",
     "name": "中国移动净化",
     "letter": "净",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/fe/f0/a9fef059-ed0e-f7af-9b88-d91e6011c45d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#2f8fd0,#1c6fb8)",
     "schedule": "去广告净化",
     "version": "v1.0.0",
@@ -402,7 +402,7 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/cmcc-ad-clean.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/cmcc-ad-clean.conf",
       "note": "脚本来自原作者"
     }
   },
@@ -410,7 +410,7 @@ var PLUGINS = [
     "id": "pinduoduo",
     "name": "拼多多净化",
     "letter": "拼",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/d3/aa/00d3aa9c-1fea-f0e3-ed78-35281d186f82/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#e02e24,#c81e1e)",
     "schedule": "去广告净化",
     "version": "v1.0.0",
@@ -428,7 +428,7 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/pinduoduo.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/pinduoduo.conf",
       "note": "脚本来自原作者"
     }
   },
@@ -436,7 +436,7 @@ var PLUGINS = [
     "id": "qishui",
     "name": "汽水音乐净化",
     "letter": "汽",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4c/58/38/4c5838c4-1987-7a7b-f270-6cedd2aa1e90/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#00c2a8,#009e8a)",
     "schedule": "常驻",
     "version": "v1.0.0",
@@ -454,7 +454,7 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/qishui.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/qishui.conf",
       "note": "规则来自原作者"
     }
   },
@@ -462,7 +462,7 @@ var PLUGINS = [
     "id": "youtube",
     "name": "YouTube增强",
     "letter": "Y",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/cf/ba/d3/cfbad38b-4063-8c53-7905-955799cb51fa/logo_youtube_2024_q4_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#ff0000,#ff0000)",
     "schedule": "去广告净化",
     "version": "v1.0.0",
@@ -480,7 +480,7 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/youtube.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/youtube.conf",
       "note": "脚本来自原作者"
     }
   },
@@ -488,7 +488,7 @@ var PLUGINS = [
     "id": "wxpure",
     "name": "微信小程序合集净化",
     "letter": "微",
-    "icon": "",
+    "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f3/40/1f/f3401fb5-9ad1-23f8-4494-ab4cdf7931dc/AppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-0-0-85-220.png/512x512bb.jpg",
     "color": "linear-gradient(150deg,#07c160,#07c160)",
     "schedule": "去广告净化",
     "version": "v1.0.0",
@@ -506,13 +506,89 @@ var PLUGINS = [
       "note": "Loon 适配版"
     },
     "qx": {
-      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/docs/qx/wxpure.snippet",
+      "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/wxpure.conf",
       "note": "脚本来自原作者"
     }
+  },
+{
+  "id": "boxjs",
+  "name": "BoxJs",
+  "letter": "B",
+  "icon": "https://raw.githubusercontent.com/chavyleung/scripts/master/box/icons/BoxJs.png",
+  "color": "linear-gradient(150deg,#f5a623,#e8890c)",
+  "schedule": "工具",
+  "version": "",
+  "updated": "2027-01-03",
+  "category": "工具",
+  "desc": "Data manager，脚本数据管理。Loon 版与 QuanX 版分开导入，别混。",
+  "steps": [
+    "一键导入",
+    "打开 http://boxjs.com 使用"
+  ],
+  "mitm": "boxjs.com, boxjs.net",
+  "loon": {
+    "url": "https://raw.githubusercontent.com/emby77/whalefall/main/BoxJs.plugin"
+  },
+  "qx": {
+    "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/boxjs.conf",
+    "note": "QuanX 版"
   }
+},
+{
+  "id": "sub-store",
+  "name": "Sub-Store",
+  "letter": "S",
+  "icon": "https://raw.githubusercontent.com/58xinian/icon/master/Sub-Store1.png",
+  "color": "linear-gradient(150deg,#333,#111)",
+  "schedule": "每天 23:55 同步",
+  "version": "",
+  "updated": "2027-01-03",
+  "category": "工具",
+  "desc": "高级订阅管理工具。Loon 版与 QuanX 版分开导入，别混。QuanX 定时任务带图标。",
+  "steps": [
+    "一键导入重写",
+    "复制定时任务到 QX 添加（或导入 quanx/tasks.json 任务画廊）",
+    "打开 https://sub.store 使用"
+  ],
+  "mitm": "sub.store",
+  "loon": {
+    "url": "https://raw.githubusercontent.com/emby77/whalefall/main/Sub-Store.plugin"
+  },
+  "qx": {
+    "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/sub-store.conf",
+    "note": "QuanX 版",
+    "task": "55 23 * * * https://raw.githubusercontent.com/emby77/whalefall/main/quanx/scripts/sub-store-arg3.js, tag=Sub-Store Sync, img-url=https://raw.githubusercontent.com/58xinian/icon/master/Sub-Store1.png, enabled=true"
+  }
+},
+{
+  "id": "script-hub",
+  "name": "Script Hub",
+  "letter": "S",
+  "icon": "https://raw.githubusercontent.com/Script-Hub-Org/Script-Hub/main/assets/icon-dark.png",
+  "color": "linear-gradient(150deg,#4a6cf7,#2b4acb)",
+  "schedule": "工具",
+  "version": "",
+  "updated": "2027-01-03",
+  "category": "工具",
+  "desc": "重写与规则集转换。Loon 版与 QuanX 版分开导入，别混。",
+  "steps": [
+    "一键导入",
+    "打开 https://script.hub 使用"
+  ],
+  "mitm": "script.hub",
+  "loon": {
+    "url": "https://raw.githubusercontent.com/emby77/whalefall/main/Script-Hub.plugin"
+  },
+  "qx": {
+    "url": "https://raw.githubusercontent.com/emby77/whalefall/main/quanx/script-hub.conf",
+    "note": "QuanX 版"
+  }
+}
 ];
 var CATEGORIES = ["全部", "去广告", "会员", "签到", "工具"];
+
 var CHANGELOG = [
+  "2027-01-03 QuanX 版全量转换：quanx/ 目录与 Loon 分开，定时任务带 App 官方图标（quanx/tasks.json 任务画廊）",
   "2026-12-28 新增 抖音极速版抓参（判断签到/宝箱接口能否脚本化）",
   "2026-12-25 面板精简：只留常用 11 条",
   "2026-12-25 中国移动签到 v2.3.0：周三/周末/AI豆全套合并",
@@ -567,7 +643,7 @@ document.getElementById("theme").onclick = function(){
 document.getElementById("help").onclick = function(){
   openSheet({
     name: "使用说明", version: "", category: "工具", updated: "",
-    desc: "在装有 Loon 或 Quantumult X 的设备上打开本页，先在上方切换到你的平台，再点卡片上的「导入」即可一键添加。QX 的定时任务需要点详情里的「复制定时任务」后到 QX 里粘贴。所有脚本的凭证都只保存在本机，不会上传。",
+    desc: "在装有 Loon 或 Quantumult X 的设备上打开本页，先在上方切换到你的平台，再点卡片上的「导入」即可一键添加。QuanX 版在仓库 quanx/ 目录、Loon 版在仓库根目录，别混。QX 定时任务点详情「复制定时任务」粘贴，或导入任务画廊 https://raw.githubusercontent.com/emby77/whalefall/main/quanx/tasks.json，每条带 App 官方图标。所有脚本的凭证都只保存在本机，不会上传。",
     steps: ["切换平台：Loon / Quantumult X", "点「导入」添加插件或远程重写", "按详情里的步骤完成抓参，之后自动运行"],
     loon: { url: "https://raw.githubusercontent.com/emby77/whalefall/main/" },
     qx: { url: "https://raw.githubusercontent.com/emby77/whalefall/main/" }
