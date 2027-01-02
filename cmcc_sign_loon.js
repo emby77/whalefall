@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.5
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.6
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -2719,6 +2719,13 @@ function lxSetPath(o, path, value) {
 }
 
 async function lxAutoSend(st) {
+    if (!st.lxWord) {
+        var all = cmccAll();
+        var ks = Object.keys(all);
+        for (var i = 0; i < ks.length; i++) {
+            if (all[ks[i]] && all[ks[i]].lxWord) { st.lxWord = all[ks[i]].lxWord; if (!st.lxNext) st.lxNext = all[ks[i]].lxNext || ""; cmccSave(st); break; }
+        }
+    }
     var word = lxCleanWord(st.lxWord || "");
     if (!word) return ["灵犀口令:尚未识别到本期口令，等口令公布后进活动页一次或等定时查询识别"];
     var period = String(st.lxNext || "") + "|" + word;
@@ -2748,6 +2755,7 @@ async function lxAutoSend(st) {
         return ["灵犀口令:自动发送【" + word + "】失败 " + cmccError(e) + "，下次运行重试"];
     }
     var reply = String((resp && resp.body) || "");
+    if (/鉴权异常|"code":401/.test(reply)) return ["灵犀口令:已识别【" + word + "】但灵犀对话鉴权过期，请在 App 里跟灵犀说一次话刷新模板后自动发送"];
     var ok = /提前入场|资格|太准/.test(reply);
     var status = Number((resp && resp.statusCode) || 0);
     if (status >= 200 && status < 300) {
