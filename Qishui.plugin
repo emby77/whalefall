@@ -10,8 +10,6 @@
 arg1 = switch,true,false,tag=汽水音乐净化开关
 
 [Rule]
-# 逼汽水走 TCP 进 Loon（QUIC/UDP 直连绕过净化）
-AND, ((OR, ((DOMAIN-SUFFIX, qishui.com), (DOMAIN, beta-luna.douyin.com))), (PROTOCOL, UDP)), REJECT
 # 奶思 fmz200/wool_scripts（2026-11-11）
 # 感谢【可莉🅥】分享
 # 拦截HTTPDNS
