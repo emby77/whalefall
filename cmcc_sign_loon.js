@@ -3745,6 +3745,11 @@ async function ynMintByMainCk(label, key, acc, idx) {
     return null;
 }
 
+function ynShadowMatch(shadow, phone) {
+    var a = String(shadow || "").replace(/\D/g, ""), b = String(phone || "").replace(/\D/g, "");
+    if (!a || !b) return true;
+    return a.slice(0, 3) === b.slice(0, 3) && a.slice(-4) === b.slice(-4);
+}
 async function ynMintYdrz(label, key, acc, st, phone) {
     async function getYdToken(ck) {
         var res = await $task.fetch({
@@ -3793,7 +3798,7 @@ async function ynMintYdrz(label, key, acc, st, phone) {
         var flag = !!(sso.json && (sso.json.flag === true || sso.json.flag === "true"));
         var shadow = ynShadowPhone(r.json) || ynShadowPhone(sso.json);
         ynLog(label + " YDRZ铸造 " + cmccMaskPhone(phone) + " " + srcName + " status=" + r.status + " authFlag=" + authFlag + " flag=" + flag + (shadow ? " shadow=" + cmccMaskPhone(shadow) : ""));
-        if (shadow && cmccMaskPhone(shadow) !== cmccMaskPhone(phone)) {
+        if (shadow && !ynShadowMatch(shadow, phone)) {
             ynLog(label + " YDRZ shadowPhone 与主号不一致，中止防串号");
             return null;
         }
@@ -3824,7 +3829,7 @@ async function ynMintLoginByToken(label, key, acc, st, phone) {
             var flag = !!(sso.json && (sso.json.flag === true || sso.json.flag === "true"));
             var shadow = ynShadowPhone(r.json) || ynShadowPhone(sso.json);
             ynLog(label + " loginByToken兜底 " + cmccMaskPhone(phone) + " " + tokens[t][0] + " status=" + r.status + " code=" + (r.json && r.json.resultCode) + " flag=" + flag);
-            if (shadow && cmccMaskPhone(shadow) !== cmccMaskPhone(phone)) {
+            if (shadow && !ynShadowMatch(shadow, phone)) {
                 ynLog(label + " loginByToken shadowPhone 与主号不一致，中止防串号");
                 return null;
             }
