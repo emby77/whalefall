@@ -3260,12 +3260,13 @@ async function wcApi(st,path,body){
     }
     return r;
 }
-async function runWelfareCenter(st){
+var CMCC_ZHOUZHOU=true; // 周周有好礼独立开关(arg21)，旧数组缺省开
+async function runWelfareCenter(st,zzOnly){
     var lines=[];
     // 1) 累计签到(日日领好礼等):未签先签,签到给抽奖资格,再走下面兑换抽奖
     var tids=Array.isArray(st.wcSignTaskIds)&&st.wcSignTaskIds.length?st.wcSignTaskIds.slice():[3370];
     if(tids.indexOf(3370)<0)tids.unshift(3370);
-    for(var t=0;t<tids.length;t++){
+    for(var t=0;!zzOnly&&t<tids.length;t++){
         var def=WC_SIGN_DEFS[tids[t]]||{name:"福利中心签到任务"+tids[t],channelCode:"P00000131250",wtAc:"P00000131250_"};
         var meta=(st.wcSignMeta||{})[tids[t]]||{};
         try{
@@ -3286,7 +3287,7 @@ async function runWelfareCenter(st){
         }catch(e){ lines.push(def.name+"失败:"+cmccError(e)); }
     }
     // 1.5) 周周有好礼浏览任务组(3144-3151,全是浏览类):visit做掉赚拆红包机会,再走下面抽奖
-    try{
+    if(CMCC_ZHOUZHOU||zzOnly) try{
         var zzIds=[3146,3144,3145,3151,3148,3150,3149,3147];
         var ztl=await wcApi(st,"task/getTaskList",{taskIdList:zzIds,scene:0,moduleSource:0,queryType:0});
         var zvos=((ztl.data||{}).taskQueryTimeVOS)||[];
@@ -3303,7 +3304,7 @@ async function runWelfareCenter(st){
         }
     }catch(e){ lines.push("周周有好礼任务失败:"+cmccError(e)); }
     // 2) cmpp抽奖:查次数->currentLottery资格检查->lottery真抽->receivePrize领奖(抓包3832确认,旧版误把检查当抽奖)
-    var acts=WC_ACTS.slice();
+    var acts=WC_ACTS.filter(function(a){ return zzOnly ? a.id===17765 : (CMCC_ZHOUZHOU || a.id!==17765); });
     (Array.isArray(st.wcActivityIds)?st.wcActivityIds:[]).forEach(function(id){ if(!acts.some(function(a){return a.id===id;})) acts.push({id:id,name:"福利中心活动"+id,cap:10}); });
     for(var i=0;i<acts.length;i++){
         var act=acts[i];
@@ -3344,6 +3345,7 @@ async function runWelfareCenter(st){
             lines.push(act.name+(prizes.length?("抽"+prizes.length+"次，抽中:"+prizes.join("/")):(":"+stopMsg))+(prizes.length&&stopMsg?("，"+stopMsg):""));
         }catch(e){ lines.push(act.name+"失败:"+cmccError(e)); }
     }
+    if(zzOnly) return lines;
     // 3) 岁末年初任务组(getTaskList scene:0):未完成先share再visit(间隔≥5s,频繁等20s重试一次)后复查
     var tls=Array.isArray(st.wcTaskIdLists)&&st.wcTaskIdLists.length?st.wcTaskIdLists:[[3327,3328,3317,3269]];
     for(var q=0;q<tls.length;q++){
@@ -3553,6 +3555,13 @@ async function cmccRunOne(opts) {
         catch (e) { sections.push("AI豆苗失败：" + cmccError(e)); }
         sections.forEach(function (l) { cmccLog(l); });
         cmccNotify(sections[0] || "AI豆苗完成", sections.slice(1).join("\n"));
+        return;
+    }
+    if (opts.zhouzhouOnly) {
+        try { sections.push((await runWelfareCenter(cmccLoad(), true)).join("，")); }
+        catch (e) { sections.push("周周有好礼失败：" + cmccError(e)); }
+        sections.forEach(function (l) { cmccLog(l); });
+        cmccNotify(sections[0] || "周周有好礼完成", sections.slice(1).join("\n"));
         return;
     }
     if (opts.welfareOnly) {
@@ -4105,7 +4114,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
     var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true, satGame: true, weekendDraw: true, welfare: true, ynTurn: true };
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
-        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], arg20: $argument[9], mode: $argument[10], arg13: $argument[11] } : $argument;
+        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], arg20: $argument[9], mode: $argument[10], arg13: $argument[11], arg21: $argument[12] } : $argument;
         if (__a.mode === undefined && typeof __a.arg20 === "string") { __a.mode = __a.arg20; __a.arg20 = undefined; } // v2.4.2 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg19 === "string") { __a.mode = __a.arg19; __a.arg19 = undefined; } // v2.4.0 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg17 === "string") { __a.mode = __a.arg17; __a.arg17 = undefined; } // v2.3.9 插件 argument 兼容
@@ -4122,6 +4131,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.welfare = __on(__a.arg20, true);
         __opts.weekendDraw = __opts.games;
         __opts.ynTurn = __on(__a.arg13, true); // 天天大转盘开关，旧数组无此位时缺省开
+        CMCC_ZHOUZHOU = __on(__a.arg21, true); // 周周有好礼开关，旧数组无此位时缺省开
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame: __opts.satGame, weekendDraw: __opts.weekendDraw }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
@@ -4132,6 +4142,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__a.mode === 'games') { __opts = { gamesOnly:true, satGame: __opts.satGame, weekendDraw: __opts.weekendDraw }; }
         if (__a.mode === 'aibean') { __opts = { aibeanOnly:true }; }
         if (__a.mode === 'seed') { __opts = { seedOnly:true }; }
+        if (__a.mode === 'zhouzhou') { __opts = { zhouzhouOnly:true }; }
         if (__a.mode === 'ynturn') { __opts = { ynturnOnly:true, ynTurn:true }; }
         if (__a.mode === 'ynkeep') { __opts = { ynkeepOnly:true, ynTurn:true }; }
         if (__a.mode === 'sign') { /* 每日签到也跑周末拓展任务/抽奖（代币任务是每日的），不再关 games */ }
@@ -4143,6 +4154,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         else if (__mode === "signonly") __opts = { signOnlyTask:true };
         else if (__mode === "aibean") __opts = { aibeanOnly:true };
         else if (__mode === "seed") __opts = { seedOnly:true };
+        else if (__mode === "zhouzhou") __opts = { zhouzhouOnly:true };
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame:true, weekendDraw:true };
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
         else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
