@@ -3319,10 +3319,10 @@ async function runWelfareCenter(st){
                 if(isNaN(remain)){ stopMsg="查次数失败("+(r.code||"")+" "+(r.msg||"")+")，进活动页抓参"; break; }
                 if(remain<=0){ if(!prizes.length)stopMsg="剩余0次"; break; }
                 var chk=await wcApi(st,"lottery/currentLottery",{activityId:act.id,scene:1});
-                var cd=chk.data||{};
+                var cd=(chk.data&&typeof chk.data==="object")?chk.data:chk; // wcApi归一化后lotteryCheck可能在顶层
                 if(!cd.lotteryCheck){ stopMsg=cd.resultMsg||chk.msg||"无抽奖资格"; break; }
                 var dr=await wcApi(st,"lottery/lottery",{activityId:act.id,channelNo:channelNo,referer:referer,wtAc:wtAc,wtAcId:cmccUuid(),manualReceive:true});
-                var dd=dr.data||{};
+                var dd=(dr.data&&typeof dr.data==="object")?dr.data:dr; // 归一化后activitySales可能在顶层
                 var sales=dd.activitySales||{};
                 var pname=sales.salesUnitName||sales.showName||diyPrizeName(dd)||"";
                 if(pname||/中奖/.test(dr.msg||"")){
