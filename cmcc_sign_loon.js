@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.3
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.4
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -3220,11 +3220,301 @@ async function cmccRunOne(opts) {
     cmccNotify(sections[0] || "完成", sections.slice(1).join("\n"));
 }
 
+// ===== 云南移动天天大转盘（并入每日打卡，v2.5.4）=====
+// 凭证来自抓参脚本 cmcc_yn_turn_capture.js（store: cmcc_yn_turn_accounts，按 yn_cid 哈希区分）
+// 登录态保活：运行前 GET 页面 + POST /ssoapi/checkSsoLogin 刷新，Set-Cookie 合并回存；
+// 另有每 6 小时 ynkeep 保活 cron 只刷新不签到不抽奖，尽量避免每天手动打开页面。
+var YN_BASE = "https://wap.yn.10086.cn";
+var YN_PAGE = YN_BASE + "/act2020/act/1425turn/index?actCode=1425";
+var YN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15";
+
+function ynNotify(sub, body) { try { $notify("天天大转盘", sub || "", body || ""); } catch (e) {} }
+function ynLog(s) { console.log("[天天大转盘] " + s); }
+
+function ynHash(s) {
+    var h1 = 0x811c9dc5, h2 = 5381;
+    for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+        h2 = ((h2 * 33) ^ c) >>> 0;
+    }
+    return ("0000000" + h1.toString(16)).slice(-8) + ("0000000" + h2.toString(16)).slice(-8);
+}
+function ynCookieVal(ck, name) {
+    var parts = String(ck || "").split(";");
+    for (var i = 0; i < parts.length; i++) {
+        var j = parts[i].indexOf("=");
+        if (j > 0 && parts[i].slice(0, j).trim() === name) return parts[i].slice(j + 1).trim();
+    }
+    return "";
+}
+// 把 Set-Cookie（字符串或数组）或另一串 Cookie 合并进 ck：同名字段新值覆盖，其余字段保留不丢
+function ynMergeCookie(ck, setCookie) {
+    var map = {}, order = [];
+    function put(k, v) {
+        if (!k) return;
+        if (v === "") { delete map[k]; return; }
+        if (!(k in map)) order.push(k);
+        map[k] = v;
+    }
+    String(ck || "").split(";").forEach(function (p) {
+        var i = p.indexOf("=");
+        if (i > 0) put(p.slice(0, i).trim(), p.slice(i + 1).trim());
+    });
+    var list = Array.isArray(setCookie) ? setCookie : (setCookie ? [setCookie] : []);
+    list.forEach(function (sc) {
+        // 一条 Set-Cookie 头可能拼了多个 cookie，按「逗号+name=」切（expires 里的逗号不误切）
+        String(sc).split(/,(?=\s*[^;,=]+=[^;,]*)/).forEach(function (one) {
+            var first = one.split(";")[0];
+            var i = first.indexOf("=");
+            if (i > 0) put(first.slice(0, i).trim(), first.slice(i + 1).trim());
+        });
+    });
+    return order.filter(function (k) { return k in map; })
+        .map(function (k) { return k + "=" + map[k]; }).join("; ");
+}
+function ynSetCookieOf(resp) {
+    var h = (resp && resp.headers) || {};
+    return h["Set-Cookie"] || h["set-cookie"] || h["Set-cookie"] || "";
+}
+function ynLoadAccounts() {
+    var accounts = {};
+    try {
+        var o = JSON.parse($persistentStore.read("cmcc_yn_turn_accounts") || "{}");
+        if (o && typeof o === "object") accounts = o;
+    } catch (e) {}
+    if (!Object.keys(accounts).length) {
+        // 兼容旧单账号迁移
+        var old = $persistentStore.read("cmcc_yn_turn_cookie") || "";
+        if (old) {
+            var id = ynCookieVal(old, "yn_cid") || ynCookieVal(old, "gdp_user_id");
+            var key = id ? ynHash(id) : "legacy";
+            var constId = "", ipCode = "";
+            try {
+                var bodies = JSON.parse($persistentStore.read("cmcc_yn_turn_bodies") || "[]");
+                for (var i = bodies.length - 1; i >= 0; i--) {
+                    var c = String(bodies[i]).match(/constId=([^&"]+)/), p = String(bodies[i]).match(/ipCode=([^&"]+)/);
+                    if (c && p) { constId = decodeURIComponent(c[1]); ipCode = decodeURIComponent(p[1]); break; }
+                }
+            } catch (e) {}
+            accounts[key] = { cookie: old, constId: constId, ipCode: ipCode, updatedAt: Date.now() };
+            ynSaveAccounts(accounts);
+        }
+    }
+    return accounts;
+}
+function ynSaveAccounts(accounts) {
+    try { $persistentStore.write(JSON.stringify(accounts), "cmcc_yn_turn_accounts"); } catch (e) {}
+}
+// 回存单个账号合并后的 cookie（只动 cookie/updatedAt，不丢 constId/ipCode）
+function ynStoreCookie(key, ck) {
+    var accounts = ynLoadAccounts();
+    if (!accounts[key]) return false;
+    if (accounts[key].cookie === ck) return false;
+    accounts[key].cookie = ck;
+    accounts[key].updatedAt = Date.now();
+    ynSaveAccounts(accounts);
+    return true;
+}
+
+function ynHttp(method, ck, url, body) {
+    return new Promise(function (resolve) {
+        var req = {
+            url: url,
+            headers: { "Cookie": ck, "Referer": YN_PAGE, "User-Agent": YN_UA },
+            timeout: 15000, "auto-cookie": false
+        };
+        if (method === "POST") {
+            req.headers["Content-Type"] = "application/x-www-form-urlencoded";
+            req.body = body || "";
+        }
+        var cb = function (err, resp, data) {
+            var json = null;
+            try { json = JSON.parse(data || ""); } catch (e) {}
+            resolve({
+                status: resp && resp.status, json: json,
+                raw: String(data || ""), setCookie: ynSetCookieOf(resp)
+            });
+        };
+        if (method === "POST") $httpClient.post(req, cb); else $httpClient.get(req, cb);
+    });
+}
+function ynPost(ck, path, body) { return ynHttp("POST", ck, YN_BASE + path, body); }
+function ynAct(ck, method, extra) {
+    return ynPost(ck, "/act/action.do", "reqUrl=daily2020S2&method=" + method + "&actCode=1425" + (extra || ""));
+}
+// 保活刷新：GET 页面 + checkSsoLogin，Set-Cookie 合并回存；返回 {cookie, flag}
+async function ynRefreshSession(key, acc) {
+    var ck = acc.cookie || "";
+    var flag = null;
+    try {
+        var page = await ynHttp("GET", ck, YN_PAGE);
+        if (page.setCookie) ck = ynMergeCookie(ck, page.setCookie);
+        var sso = await ynPost(ck, "/ssoapi/checkSsoLogin", "");
+        if (sso.setCookie) ck = ynMergeCookie(ck, sso.setCookie);
+        if (sso.json && typeof sso.json.flag !== "undefined") flag = !!sso.json.flag;
+    } catch (e) {
+        ynLog("保活刷新异常 " + cmccError(e));
+    }
+    if (ck && ck !== acc.cookie) {
+        acc.cookie = ck;
+        if (key) ynStoreCookie(key, ck);
+    }
+    return { cookie: ck, flag: flag };
+}
+async function ynEnsureParams(ck, sv) {
+    if (sv.constId && sv.ipCode) return sv;
+    var page = await ynHttp("GET", ck, YN_PAGE);
+    var html = page.raw || "";
+    var c = html.match(/constId["'=: ]+([A-Za-z0-9_-]+)/), p = html.match(/ipCode["'=: ]+([A-Za-z0-9_-]+)/);
+    if (c && !sv.constId) sv.constId = c[1];
+    if (p && !sv.ipCode) sv.ipCode = p[1];
+    ynLog("页面取参 constId=" + (sv.constId ? "有" : "无") + " ipCode=" + (sv.ipCode ? "有" : "无"));
+    return sv;
+}
+async function ynRiskToken(ck) {
+    var r = await ynPost(ck, "/act/risk/generate.do", "");
+    return (r.json && r.json.resultObj) || "";
+}
+
+async function ynRunAccount(label, key, acc) {
+    var lines = [];
+    if (!acc.cookie) { ynNotify(label + " 未抓参", "请打开天天大转盘页面一次抓参"); return; }
+    var refreshed = await ynRefreshSession(key, acc);
+    var ck = refreshed.cookie;
+    ynLog(label + " 保活 flag=" + refreshed.flag);
+    var sv = await ynEnsureParams(ck, { constId: acc.constId || "", ipCode: acc.ipCode || "" });
+
+    var sd = await ynAct(ck, "showSignedDays");
+    var sdo = (sd.json && sd.json.resultObj) || {};
+    var today = String(new Date(Date.now() + 28800000).getUTCDate());
+    var signed = Array.isArray(sdo.days) && sdo.days.map(String).indexOf(today) >= 0;
+    ynLog(label + " 签到状态 signTimes=" + sdo.signTimes + " todaySigned=" + signed);
+    if (!signed) {
+        var rt = await ynRiskToken(ck);
+        var si = await ynAct(ck, "signIn",
+            "&constId=" + encodeURIComponent(sv.constId) +
+            "&riskToken=" + encodeURIComponent(rt) +
+            "&ipCode=" + encodeURIComponent(sv.ipCode));
+        ynLog(label + " signIn status=" + si.status + " code=" + (si.json && si.json.resultCode) + " msg=" + (si.json && si.json.resultMsg));
+        if (si.setCookie) { ck = ynMergeCookie(ck, si.setCookie); acc.cookie = ck; ynStoreCookie(key, ck); }
+        lines.push(si.json && String(si.json.resultCode) === "0" ? "签到成功" : "签到未成功（" + ((si.json && si.json.resultMsg) || si.status) + "）");
+    } else {
+        lines.push("今日已签到（累计" + (sdo.signTimes || "?") + "天）");
+    }
+
+    var init = await ynAct(ck, "init");
+    if (init.setCookie) { ck = ynMergeCookie(ck, init.setCookie); acc.cookie = ck; ynStoreCookie(key, ck); }
+    var user = (init.json && init.json.resultObj && init.json.resultObj.user) || {};
+    var avail = Number(user.availChance || 0);
+    ynLog(label + " availChance=" + avail + " used=" + user.usedChance + " total=" + user.totalChance);
+    if (!init.json || String(init.json.resultCode) !== "0" || !init.json.resultObj || !init.json.resultObj.user) {
+        ynNotify(label + " 凭证失效", "登录态过期且保活续不上，请在该号打开天天大转盘页面一次刷新");
+        return;
+    }
+    if (avail <= 0) lines.push("今日抽奖次数已用完");
+    var wonIds = {};
+    ((init.json.resultObj || {}).giftMonList || []).forEach(function (g) { if (g && g.id) wonIds[g.id] = true; });
+    var draws = 0;
+    while (avail > 0 && draws < 5) {
+        var rt2 = await ynRiskToken(ck);
+        var body = "inviter=&channel=&means=&constId=" + encodeURIComponent(sv.constId) +
+            "&riskToken=" + encodeURIComponent(rt2) +
+            "&ipCode=" + encodeURIComponent(sv.ipCode) +
+            "&reqUrl=daily2020S2&method=lottery&actCode=1425";
+        var r = await ynPost(ck, "/act/action.do", body);
+        if (r.setCookie) { ck = ynMergeCookie(ck, r.setCookie); acc.cookie = ck; ynStoreCookie(key, ck); }
+        var o = (r.json && r.json.resultObj) || {};
+        var giftName = o.giftName || o.prizeName || o.awardName ||
+            (o.gift && (o.gift.giftName || o.gift.prizeName)) || "";
+        if (!giftName && r.json && String(r.json.resultCode) === "0") {
+            var again = await ynAct(ck, "init");
+            var won = ((again.json && again.json.resultObj) || {}).giftMonList || [];
+            var fresh = won.filter(function (g) { return g && !wonIds[g.id]; });
+            fresh.forEach(function (g) { wonIds[g.id] = true; });
+            if (fresh.length) giftName = fresh.map(function (g) { return g.giftName; }).filter(Boolean).join("、");
+        }
+        ynLog(label + " lottery status=" + r.status + " code=" + (r.json && r.json.resultCode) +
+            " msg=" + (r.json && r.json.resultMsg) + " gift=" + giftName);
+        draws++;
+        if (r.json && String(r.json.resultCode) === "0") {
+            lines.push("抽中：" + (giftName || o.msg || (r.json && r.json.resultMsg) || "已抽"));
+            avail = Number(o.avail != null ? o.avail : avail - 1);
+        } else {
+            lines.push("抽奖未成功（" + ((r.json && r.json.resultMsg) || r.status) + "）");
+            break;
+        }
+    }
+    ynNotify(label + " " + (lines[0] || "运行完成"), lines.slice(1).join("\n"));
+}
+
+// 每日打卡后跑全部转盘号（sign 模式 / ynturn 验证模式）
+async function ynTurnRunAll() {
+    var accounts = ynLoadAccounts();
+    var keys = Object.keys(accounts);
+    if (!keys.length) { ynNotify("未抓参", "请打开天天大转盘页面一次抓参"); return; }
+    ynLog("共 " + keys.length + " 个号");
+    for (var i = 0; i < keys.length; i++) {
+        try {
+            await ynRunAccount("账号" + (i + 1), keys[i], accounts[keys[i]]);
+        } catch (e) {
+            ynLog("账号" + (i + 1) + " 异常 " + cmccError(e));
+            ynNotify("账号" + (i + 1) + " 运行异常", cmccError(e));
+        }
+        if (i < keys.length - 1) await cmccSleep(1000);
+    }
+}
+
+// 保活 cron（ynkeep）：只刷新回存，不签到不抽奖；静默，失效才通知一次（6 小时内同号不重复报）
+async function ynKeepAliveAll() {
+    var accounts = ynLoadAccounts();
+    var keys = Object.keys(accounts);
+    if (!keys.length) { ynLog("保活：未抓参，跳过"); return; }
+    ynLog("保活共 " + keys.length + " 个号");
+    var changed = false;
+    for (var i = 0; i < keys.length; i++) {
+        var key = keys[i], acc = accounts[key];
+        var label = "账号" + (i + 1);
+        if (!acc.cookie) { ynLog(label + " 保活跳过：未抓参"); continue; }
+        try {
+            var before = acc.cookie;
+            var refreshed = await ynRefreshSession(key, acc);
+            ynLog(label + " 保活 flag=" + refreshed.flag + " cookieUpdated=" + (refreshed.cookie !== before));
+            if (refreshed.flag === false) {
+                var now = Date.now();
+                if (!acc.ynDeadNotifyAt || now - Number(acc.ynDeadNotifyAt) > 6 * 3600 * 1000) {
+                    acc.ynDeadNotifyAt = now;
+                    changed = true;
+                    ynNotify(label + " 凭证失效", "保活续不上，请在该号打开天天大转盘页面一次刷新");
+                }
+            } else if (refreshed.flag === true && acc.ynDeadNotifyAt) {
+                delete acc.ynDeadNotifyAt;
+                changed = true;
+            }
+        } catch (e) {
+            ynLog(label + " 保活异常 " + cmccError(e));
+        }
+        if (i < keys.length - 1) await cmccSleep(1000);
+    }
+    if (changed) {
+        // ynRefreshSession 已回存 cookie，这里只补 ynDeadNotifyAt 标记，别覆盖刚回存的 cookie
+        var latest = ynLoadAccounts();
+        keys.forEach(function (k) {
+            if (!latest[k]) return;
+            if (accounts[k].ynDeadNotifyAt) latest[k].ynDeadNotifyAt = accounts[k].ynDeadNotifyAt;
+            else delete latest[k].ynDeadNotifyAt;
+        });
+        ynSaveAccounts(latest);
+    }
+}
+
 async function cmccTask(opts) {
     var all = cmccAll();
     var keys = Object.keys(all).filter(function (k) { return k !== "_pending"; });
     if (!keys.length) keys = ["_pending"];
     if (opts.wedgrabOnly) { await runWedGrabAll(keys); return; }
+    if (opts.ynturnOnly) { await ynTurnRunAll(); return; }
+    if (opts.ynkeepOnly) { await ynKeepAliveAll(); return; }
     for (var i = 0; i < keys.length; i++) {
         CMCC_CUR = keys[i];
         try { await cmccRunOne(opts); }
@@ -3234,6 +3524,11 @@ async function cmccTask(opts) {
             cmccNotify("失败", msg.slice(0, 200));
         }
         if (i < keys.length - 1) await cmccSleep(3000);
+    }
+    // 天天大转盘并入每日打卡：sign 模式跑完所有移动号后跑转盘全部号（draw/wedgrab/lxword/lxwelfare 的 opts 无 ynTurn，不跑）
+    if (opts.ynTurn) {
+        try { await ynTurnRunAll(); }
+        catch (err) { ynLog("转盘段失败：" + cmccError(err)); ynNotify("运行异常", cmccError(err)); }
     }
 }
 
@@ -3250,10 +3545,10 @@ function cmccRewrite() {
 }
 
 if (typeof $request === "undefined" && typeof $response === "undefined") {
-    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true, satGame: true, weekendDraw: true, welfare: true };
+    var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false, lxword: true, lxwelfare: true, satGame: true, weekendDraw: true, welfare: true, ynTurn: true };
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
-        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], arg20: $argument[9], mode: $argument[10] } : $argument;
+        var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], arg15: $argument[6], arg17: $argument[7], arg19: $argument[8], arg20: $argument[9], mode: $argument[10], arg13: $argument[11] } : $argument;
         if (__a.mode === undefined && typeof __a.arg20 === "string") { __a.mode = __a.arg20; __a.arg20 = undefined; } // v2.4.2 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg19 === "string") { __a.mode = __a.arg19; __a.arg19 = undefined; } // v2.4.0 插件 argument 兼容
         if (__a.mode === undefined && typeof __a.arg17 === "string") { __a.mode = __a.arg17; __a.arg17 = undefined; } // v2.3.9 插件 argument 兼容
@@ -3269,20 +3564,25 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.satGame = __on(__a.arg19, true);
         __opts.welfare = __on(__a.arg20, true);
         __opts.weekendDraw = __opts.games;
+        __opts.ynTurn = __on(__a.arg13, true); // 天天大转盘开关，旧数组无此位时缺省开
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame: __opts.satGame, weekendDraw: __opts.weekendDraw }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'lxword') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true }; }
         if (__a.mode === 'lxwelfare') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true }; }
+        if (__a.mode === 'ynturn') { __opts = { ynturnOnly:true, ynTurn:true }; }
+        if (__a.mode === 'ynkeep') { __opts = { ynkeepOnly:true, ynTurn:true }; }
         if (__a.mode === 'sign') { /* 每日签到也跑周末拓展任务/抽奖（代币任务是每日的），不再关 games */ }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
-        if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false };
+        if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false, ynTurn: true };
         else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
         else if (__mode === "games") __opts = { wed: false, games: true };
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true, satGame:true, weekendDraw:true };
         else if (__mode === "wedgrab") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true };
         else if (__mode === "lxword") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwordOnly:true };
         else if (__mode === "lxwelfare") __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, lxwelfareOnly:true };
+        else if (__mode === "ynturn") __opts = { ynturnOnly:true, ynTurn:true };
+        else if (__mode === "ynkeep") __opts = { ynkeepOnly:true, ynTurn:true };
     }
     cmccTask(__opts).catch(function (err) {
         cmccLog("任务失败：" + cmccError(err));

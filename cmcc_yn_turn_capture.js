@@ -47,8 +47,56 @@ function ynMigrate(accounts) {
   return accounts;
 }
 
+
+// 把 Set-Cookie（字符串或数组）或另一串 Cookie 合并进 ck：同名字段新值覆盖，其余字段保留不丢（保活缓存）
+function ynMergeCookie(ck, setCookie) {
+  const map = {}, order = [];
+  const put = (k, v) => {
+    if (!k) return;
+    if (v === '') { delete map[k]; return; }
+    if (!(k in map)) order.push(k);
+    map[k] = v;
+  };
+  String(ck || '').split(';').forEach(part => {
+    const i = part.indexOf('=');
+    if (i > 0) put(part.slice(0, i).trim(), part.slice(i + 1).trim());
+  });
+  const list = Array.isArray(setCookie) ? setCookie : (setCookie ? [setCookie] : []);
+  list.forEach(sc => {
+    String(sc).split(/,(?=\s*[^;,=]+=[^;,]*)/).forEach(one => {
+      const first = one.split(';')[0];
+      const i = first.indexOf('=');
+      if (i > 0) put(first.slice(0, i).trim(), first.slice(i + 1).trim());
+    });
+  });
+  return order.filter(k => k in map).map(k => k + '=' + map[k]).join('; ');
+}
+function ynSetCookieOf(headers) {
+  const h = headers || {};
+  return h['Set-Cookie'] || h['set-cookie'] || h['Set-cookie'] || '';
+}
+
 const req = typeof $request !== 'undefined' ? $request : null;
-if (req) {
+const resp = typeof $response !== 'undefined' ? $response : null;
+if (resp && req && /wap\.yn\.10086\.cn/.test(req.url || '')) {
+  // 响应 Set-Cookie 合并回对应账号（按请求 cookie 的 yn_cid 定位），不覆盖丢字段
+  const sc = ynSetCookieOf(resp.headers);
+  if (sc) {
+    const h = req.headers || {};
+    const ck = h.Cookie || h.cookie || '';
+    const accounts = ynMigrate(ynLoadAccounts());
+    let key = ck ? ynAccountKey(ck) : '';
+    if (key && accounts[key]) {
+      const merged = ynMergeCookie(accounts[key].cookie || ck, sc);
+      if (merged !== accounts[key].cookie) {
+        accounts[key].cookie = merged;
+        accounts[key].updatedAt = Date.now();
+        $persistentStore.write(JSON.stringify(accounts), 'cmcc_yn_turn_accounts');
+        console.log('[YN] set-cookie merged account ' + (Object.keys(accounts).indexOf(key) + 1));
+      }
+    }
+  }
+} else if (req) {
   const u = req.url || '';
   if (/wap\.yn\.10086\.cn/.test(u)) {
     const h = req.headers || {};
@@ -60,12 +108,12 @@ if (req) {
       isNew = !accounts[key];
       const prev = accounts[key] || {};
       accounts[key] = {
-        cookie: ck,
+        cookie: ynMergeCookie(prev.cookie || '', ck),
         constId: prev.constId || '',
         ipCode: prev.ipCode || '',
         updatedAt: Date.now()
       };
-      $persistentStore.write(ck, 'cmcc_yn_turn_cookie');
+      $persistentStore.write(accounts[key].cookie, 'cmcc_yn_turn_cookie');
     }
     // lottery/signIn 请求体里的 constId/ipCode 记到该账号
     if ((req.body && /constId=/.test(String(req.body))) || /constId=/.test(u)) { const src = String(req.body || '') + '&' + u;
