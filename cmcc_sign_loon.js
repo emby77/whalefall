@@ -1,4 +1,4 @@
-// 中国移动签到 Loon 版（多账号，含分身）v2.5.6
+// 中国移动签到 Loon 版（多账号，含分身）v2.5.7
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次；
 // 灵犀「发口令 抢红包」另需进活动页一次抓 componentId、跟灵犀说一次话抓对话模板（见 runLxWord）；
 // 灵犀福利官每日打卡另需进灵犀福利官页点一次「立即打卡」抓参（见 runLxWelfare）；
@@ -2600,6 +2600,7 @@ function lxCleanWord(text) {
     if (/^\d+$/.test(w)) return "";
     if (/\d{1,2}月|\d{1,2}日|\d{1,2}:\d{2}|提前入场|开抢|下期|资格|红包|充值券|成功|失败/.test(w)) return "";
     if (/^(SUCCESS|HAVE_NEW_OUT_TIME|CAN_ADVANCE|true|false|null)$/i.test(w)) return "";
+    if (/灵犀/.test(w)) return "";
     return w;
 }
 
@@ -2723,7 +2724,7 @@ async function lxAutoSend(st) {
         var all = cmccAll();
         var ks = Object.keys(all);
         for (var i = 0; i < ks.length; i++) {
-            if (all[ks[i]] && all[ks[i]].lxWord) { st.lxWord = all[ks[i]].lxWord; if (!st.lxNext) st.lxNext = all[ks[i]].lxNext || ""; cmccSave(st); break; }
+            if (ks[i].charAt(0) !== "_" && all[ks[i]] && all[ks[i]].lxWord && lxCleanWord(all[ks[i]].lxWord)) { st.lxWord = all[ks[i]].lxWord; if (!st.lxNext) st.lxNext = all[ks[i]].lxNext || ""; cmccSave(st); break; }
         }
     }
     var word = lxCleanWord(st.lxWord || "");
