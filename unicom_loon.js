@@ -1,10 +1,10 @@
-// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.2
+// 中国联通签到+活动 —— Loon 多账号脚本 v1.1.3
 // 来源: 上游 xiaotaiye88/qx-jd-scripts unicom10010.js（签到/月签/任务/通通乡村/onLine续期）
 //       aliezencore/qingLongScripts china-unicom/chinaUnicom.py v1.0.5（天天领现金/联通祝福/权益超市/话费券）
 //       KevinMX/AutoSignMachine（签到加流量 addFlow stepflag）
 // 抓参: 打开中国联通 App 首页/签到页一次（onLine.htm + activity/act 域名 Cookie），多号依次登录重复。
 // 抓包校准 2027-01-02 (3851): onLine.htm 请求含 token_online/reqtime, 响应 code=0 含 token_online+ecs_token+t3_token; App 版本 iphone_c@12.1300; openPlatLineNew/uphone getTokenByTicket 入口实证。3852 无联通请求。活动提交接口本次未出现。
-// v1.1.2 青龙全量移植: 云盘/安全管家/爱听/阅读/沃云手机/区域专区/会员中心积分（纯JS AES/HMAC）。未验证: 全部接口未经真机运行验证。
+// v1.1.3 青龙全量移植: 云盘/安全管家/爱听/阅读/沃云手机/区域专区/会员中心积分（纯JS AES/HMAC）。未验证: 全部接口未经真机运行验证。
 var H5UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 unicom{version:iphone_c@12.1300}";
 var APPUA = "ChinaUnicom4.x/12.13 (com.chinaunicom.mobilebusiness; build:26; iOS 17.0.0) Alamofire/4.7.3 unicom{version:iphone_c@12.1300}";
 var SIGN_REF = "https://img.client.10010.com/SigininApp/index.html?cdncachetime=2994640&channel=";
@@ -34,7 +34,7 @@ function loadAccounts(){var list=[];try{var raw=pget(K_ACCOUNTS);var p=typeof ra
 function saveAccounts(list){pset(K_ACCOUNTS,JSON.stringify(list));}
 function upsert(patch){var list=loadAccounts();var id=patch.id||acctId(patch.cookie||"");var tok=ckVal(patch.cookie||"","ecs_token");var t=null;list.forEach(function(a){if(!t&&id&&a.id===id)t=a;});if(!t&&tok)list.forEach(function(a){if(!t&&ckVal(a.cookie||"","ecs_token")===tok)t=a;});if(!t&&!id)t=list.filter(function(a){return a.id==="default";})[0]||(list.length===1?list[0]:null);var isNew=!t;if(!t){t={id:id||"default",cookie:"",onlineUrl:"",onlineBody:"",appUa:"",imei:""};list.push(t);}if(patch.cookie)t.cookie=mergeCk(t.cookie||"",patch.cookie.split(";"));var rid=acctId(t.cookie||"")||id;if(rid){t.id=rid;t.name=mask(rid);}["onlineUrl","onlineBody","appUa","imei"].forEach(function(f){if(patch[f])t[f]=patch[f];});t.updatedAt=Date.now();saveAccounts(list);return {acct:t,isNew:isNew,total:list.length};}
 // ---- HTTP（Loon $httpClient，兼容 $task.fetch）----
-function http(opts){return new Promise(function(resolve,reject){var done=function(err,resp,body){if(err)reject(err);else resolve({status:(resp&&(resp.status||resp.statusCode))||0,headers:(resp&&resp.headers)||{},body:typeof body==="string"?body:((resp&&resp.body)||"")});};try{if(typeof $httpClient!=="undefined"){var m=(opts.method||"GET").toLowerCase();$httpClient[m]({url:opts.url,headers:opts.headers||{},body:opts.body||"",timeout:30},done);}else{$task.fetch(opts).then(function(r){resolve({status:r.statusCode||r.status||0,headers:r.headers||{},body:r.body||""});},reject);}}catch(e){reject(e);}});}
+function http(opts){return new Promise(function(resolve,reject){var done=function(err,resp,body){if(err)reject(err);else resolve({status:(resp&&(resp.status||resp.statusCode))||0,headers:(resp&&resp.headers)||{},body:typeof body==="string"?body:((resp&&resp.body)||"")});};try{if(typeof $httpClient!=="undefined"){var m=(opts.method||"GET").toLowerCase();$httpClient[m]({url:opts.url,headers:opts.headers||{},body:opts.body||"",timeout:30000},done);}else{$task.fetch(opts).then(function(r){resolve({status:r.statusCode||r.status||0,headers:r.headers||{},body:r.body||""});},reject);}}catch(e){reject(e);}});}
 async function httpJson(opts){var r=await http(opts);var d;try{d=JSON.parse(r.body);}catch(e){d={__raw:String(r.body||"").slice(0,200)};}return {resp:r,data:d};}
 function actHeaders(ck){return {"User-Agent":H5UA,"Accept":"application/json, text/plain, */*","Origin":"https://img.client.10010.com","Referer":SIGN_REF,"Cookie":ck};}
 // ---- onLine 续期（上游）----
