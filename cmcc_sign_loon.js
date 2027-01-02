@@ -3305,7 +3305,7 @@ async function runWelfareCenter(st,zzOnly){
     }catch(e){ lines.push("周周有好礼任务失败:"+cmccError(e)); }
     // 2) cmpp抽奖:查次数->currentLottery资格检查->lottery真抽->receivePrize领奖(抓包3832确认,旧版误把检查当抽奖)
     var acts=WC_ACTS.filter(function(a){ return zzOnly ? a.id===17765 : (CMCC_ZHOUZHOU || a.id!==17765); });
-    (Array.isArray(st.wcActivityIds)?st.wcActivityIds:[]).forEach(function(id){ if(!acts.some(function(a){return a.id===id;})) acts.push({id:id,name:"福利中心活动"+id,cap:10}); });
+    (zzOnly?[]:(Array.isArray(st.wcActivityIds)?st.wcActivityIds:[])).forEach(function(id){ if((CMCC_ZHOUZHOU||id!==17765)&&!acts.some(function(a){return a.id===id;})) acts.push({id:id,name:"福利中心活动"+id,cap:10}); });
     for(var i=0;i<acts.length;i++){
         var act=acts[i];
         var ameta=(st.wcActMeta||{})[act.id]||{};
